@@ -130,11 +130,16 @@ app.get('/', (_req: Request, res: Response) => {
     endpoints: [
       'GET   /api/menu',
       'POST  /api/auth/user-login',
+      'POST  /api/auth/user-register',
       'POST  /api/auth/verify-session',
+      'GET   /api/auth/me',
+      'PATCH /api/auth/profile',
+      'PATCH /api/auth/change-password',
       'POST  /api/auth/manager-token',
       'PATCH /api/auth/fcm-token',
       'GET   /api/orders',
       'POST  /api/orders',
+      'GET   /api/orders/:id',
       'PATCH /api/orders/:id/complete',
       'POST  /api/ai/queue-estimator',
       'POST  /api/ai/recommendation',
@@ -144,6 +149,8 @@ app.get('/', (_req: Request, res: Response) => {
       'GET   /api/notifications/me',
       'GET   /api/admin/orders',
       'PATCH /api/admin/orders/:id/status',
+      'GET   /api/admin/users',
+      'GET   /api/admin/users/:id/orders',
     ],
   });
 });

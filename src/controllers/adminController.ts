@@ -1,7 +1,15 @@
 import { Request, Response } from 'express';
+import * as authService from '../services/authService';
 import * as orderService from '../services/orderService';
 
-const VALID_ORDER_STATUSES = ['Baru', 'Diproses', 'Sedang Dikukus', 'Selesai', 'Dibatalkan'];
+const VALID_ORDER_STATUSES = [
+  'Menunggu Pembayaran',
+  'Baru',
+  'Diproses',
+  'Sedang Dikukus',
+  'Selesai',
+  'Dibatalkan',
+];
 
 export async function getAdminOrders(req: Request, res: Response): Promise<void> {
   try {
@@ -82,6 +90,34 @@ export async function getSalesChart(req: Request, res: Response): Promise<void> 
     console.error('[adminController.getSalesChart] Error fetching sales chart:', err);
     const message = err instanceof Error ? err.message : 'Gagal mengambil data grafik.';
     res.status(500).json({ error: message });
+  }
+}
+
+export async function getAdminUsers(req: Request, res: Response): Promise<void> {
+  try {
+    const role = typeof req.query.role === 'string' ? req.query.role.trim() : undefined;
+    const users = await authService.listUsersForAdmin(role);
+    res.json({ status: 'success', data: users });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Gagal mengambil daftar pengguna.';
+    res.status(500).json({ status: 'error', error: message });
+  }
+}
+
+export async function getAdminUserOrders(req: Request, res: Response): Promise<void> {
+  const userId = parseInt(String(req.params.id), 10);
+  if (!Number.isInteger(userId) || userId <= 0) {
+    res.status(400).json({ status: 'error', error: 'ID pengguna tidak valid.' });
+    return;
+  }
+
+  try {
+    const status = typeof req.query.status === 'string' ? req.query.status.trim() : undefined;
+    const orders = await orderService.getOrdersForUser(userId, status);
+    res.json({ status: 'success', data: orders });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Gagal mengambil riwayat pesanan pengguna.';
+    res.status(500).json({ status: 'error', error: message });
   }
 }
 

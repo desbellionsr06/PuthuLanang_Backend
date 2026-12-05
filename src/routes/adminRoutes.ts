@@ -12,6 +12,10 @@ router.use(authenticateManager);
 router.get('/orders', adminController.getAdminOrders);
 router.patch('/orders/:id/status', adminController.updateOrderStatus);
 
+// Pemantauan data pengguna & riwayat pesanan per pengguna
+router.get('/users', adminController.getAdminUsers);
+router.get('/users/:id/orders', adminController.getAdminUserOrders);
+
 // Kelola menu (Strict Validation)
 router.get('/menu', menuController.getAdminMenu);
 router.post('/menu', menuController.createMenuItem);
