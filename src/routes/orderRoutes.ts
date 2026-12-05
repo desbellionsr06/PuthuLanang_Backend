@@ -32,8 +32,8 @@ router.get('/', authenticateCustomerOrLegacy, orderController.getUserOrders);
 // Tandai pesanan selesai
 router.patch('/:id/complete', authenticateCustomerOrLegacy, orderController.markOrderComplete);
 
-// Endpoint Invoice & Struk Pembayaran (Requirement 3)
-router.get('/invoice/:order_id', orderController.getOrderInvoice);
-router.get('/:id', orderController.getOrderInvoice);
+// Endpoint Invoice & Struk Pembayaran (Diproteksi pemilik pesanan atau admin)
+router.get('/invoice/:order_id', authenticateCustomerOrLegacy, orderController.getOrderInvoice);
+router.get('/:id', authenticateCustomerOrLegacy, orderController.getOrderInvoice);
 
 export default router;

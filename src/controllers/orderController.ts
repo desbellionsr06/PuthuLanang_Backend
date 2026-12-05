@@ -1,4 +1,4 @@
-import { Request, Response } from 'express';
+import { Response } from 'express';
 import { AppError } from '../errors/AppError';
 import * as orderService from '../services/orderService';
 import { AuthenticatedRequest } from '../types';
@@ -16,7 +16,8 @@ export async function createOrder(req: AuthenticatedRequest, res: Response): Pro
 
 export async function getUserOrders(req: AuthenticatedRequest, res: Response): Promise<void> {
   try {
-    const rows = await orderService.getOrdersForUser(req.user!.id);
+    const status = typeof req.query.status === 'string' ? req.query.status.trim() : undefined;
+    const rows = await orderService.getOrdersForUser(req.user!.id, status);
     res.json({ data: rows });
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Gagal mengambil riwayat pesanan.';
@@ -48,7 +49,7 @@ export async function markOrderComplete(req: AuthenticatedRequest, res: Response
  * Endpoint invoice struk pembayaran & detail pesanan (Requirement 3):
  * Mendukung GET /api/orders/invoice/:order_id dan GET /api/orders/:id
  */
-export async function getOrderInvoice(req: Request, res: Response): Promise<void> {
+export async function getOrderInvoice(req: AuthenticatedRequest, res: Response): Promise<void> {
   const identifier = req.params.order_id || req.params.id;
   if (!identifier) {
     res.status(400).json({ error: 'Parameter ID atau nomor pesanan wajib disertakan.' });
@@ -56,7 +57,7 @@ export async function getOrderInvoice(req: Request, res: Response): Promise<void
   }
 
   try {
-    const order = await orderService.getInvoiceDetails(identifier);
+    const order = await orderService.getInvoiceDetailsForUser(identifier, req.user!);
     if (!order) {
       res.status(404).json({ error: 'Pesanan / invoice tidak ditemukan.' });
       return;
@@ -67,7 +68,8 @@ export async function getOrderInvoice(req: Request, res: Response): Promise<void
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Gagal mengambil data invoice.';
-    res.status(500).json({ error: message });
+    const statusCode = err instanceof AppError ? err.statusCode : 500;
+    res.status(statusCode).json({ error: message });
   }
 }
 
