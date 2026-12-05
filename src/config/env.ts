@@ -2,18 +2,24 @@ import dotenv from 'dotenv';
 
 dotenv.config();
 
-function getEnv(key: string, fallback?: string): string {
-  const value = process.env[key] ?? fallback;
-  if (value === undefined || value === '') {
-    throw new Error(`Environment variable "${key}" wajib dikonfigurasi di file .env`);
+const isProduction = (process.env.NODE_ENV || 'development') === 'production';
+
+function getEnv(key: string, devFallback?: string): string {
+  const value = process.env[key];
+  if (value !== undefined && value.trim() !== '') {
+    return value.trim();
   }
-  return value;
+  if (!isProduction && devFallback !== undefined) {
+    return devFallback;
+  }
+  throw new Error(`Environment variable "${key}" wajib dikonfigurasi di file .env`);
 }
 
 export const env = {
   PORT: Number(process.env.PORT) || 5000,
   NODE_ENV: process.env.NODE_ENV || 'development',
   DEV_MODE: process.env.DEV_MODE !== 'false',
+  BYPASS_OPERATING_HOURS: process.env.BYPASS_OPERATING_HOURS === 'true',
   DB_HOST: process.env.DB_HOST || 'localhost',
   DB_PORT: Number(process.env.DB_PORT) || 3306,
   DB_USER: process.env.DB_USER || 'root',
