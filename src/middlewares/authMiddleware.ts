@@ -3,6 +3,7 @@ import jwt, { SignOptions } from 'jsonwebtoken';
 import { env } from '../config/env';
 import { AuthenticatedRequest, JwtUserPayload, UserRole } from '../types';
 import { findUserById, isAuthorizedAdmin } from '../models/userModel';
+import { normalizeUserRole } from '../utils/role';
 
 export function signJwtToken(payload: JwtUserPayload): string {
   const options: SignOptions = {
@@ -131,7 +132,7 @@ export const authenticateCustomerOrLegacy = async (
       id: Number(user.id),
       nama: String(user.nama),
       no_whatsapp: String(user.no_whatsapp),
-      role: (user.role_name === 'manager' || user.role_name === 'owner' || user.role_name === 'cashier' ? 'manager' : 'customer'),
+      role: normalizeUserRole(user.role_name),
     };
     next();
   } catch (err) {
