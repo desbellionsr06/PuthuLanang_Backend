@@ -1,27 +1,32 @@
 import { env } from '../config/env';
 import { logger } from '../config/logger';
+import { AppError } from '../errors/AppError';
 import { signJwtToken } from '../middlewares/authMiddleware';
 import * as userModel from '../models/userModel';
 import { JwtUserPayload, UserRole } from '../types';
+import { hashPassword, verifyPassword } from '../utils/password';
+import { normalizeUserRole } from '../utils/role';
 import { sendWhatsAppMessage } from './whatsapp.service';
 
 export async function loginCustomer(noWhatsapp: string, password: string) {
-  const user = await userModel.findUserByPhone(noWhatsapp);
+  const cleanPhone = noWhatsapp.trim();
+  const user = await userModel.findUserByPhone(cleanPhone);
 
-  if (!user || user.password !== password) {
-    throw new Error('Nomor WhatsApp atau password salah.');
+  const check = user ? verifyPassword(password, user.password) : { valid: false, needsRehash: false };
+  if (!user || !check.valid) {
+    throw new AppError('Nomor WhatsApp atau password salah.', 401);
   }
 
-  const roleName = String(user.role_name || 'customer').toLowerCase();
-  const role: UserRole =
-    roleName === 'owner'
-      ? 'owner'
-      : roleName === 'cashier'
-      ? 'cashier'
-      : roleName === 'manager'
-      ? 'manager'
-      : 'customer';
+  // Migrasi transparan akun legacy plaintext ke hash scrypt saat berhasil login
+  if (check.needsRehash) {
+    try {
+      await userModel.updateUserPasswordById(Number(user.id), hashPassword(password));
+    } catch (err) {
+      logger.warn({ err, userId: user.id }, 'Gagal auto-upgrade hash password legacy');
+    }
+  }
 
+  const role = normalizeUserRole(user.role_name);
   const payload: JwtUserPayload = {
     id: Number(user.id),
     no_whatsapp: String(user.no_whatsapp),
@@ -49,43 +54,134 @@ export async function verifyActiveSession(userId: number) {
     id: Number(user.id),
     nama: String(user.nama),
     no_whatsapp: String(user.no_whatsapp),
-    role: (user.role_name === 'manager' ? 'manager' : 'customer') as UserRole,
+    role: normalizeUserRole(user.role_name),
+    is_verified: Boolean(user.is_verified ?? 1),
+    created_at: user.created_at ?? null,
   };
 }
 
-export async function registerCustomer(nama: string, noWhatsapp: string, password: string) {
-  const existing = await userModel.findUserByPhone(noWhatsapp);
-  if (existing) {
-    throw new Error('Nomor WhatsApp sudah terdaftar. Silakan masuk.');
+export async function getCurrentUserProfile(userId: number) {
+  const user = await userModel.findUserById(userId);
+  if (!user) {
+    throw new AppError('Akun pengguna tidak ditemukan.', 404);
   }
 
+  return {
+    id: Number(user.id),
+    nama: String(user.nama),
+    no_whatsapp: String(user.no_whatsapp),
+    role: normalizeUserRole(user.role_name),
+    is_verified: Boolean(user.is_verified ?? 1),
+    has_fcm_token: Boolean(user.fcm_token),
+    created_at: user.created_at ?? null,
+  };
+}
+
+export async function updateCurrentUserProfile(userId: number, nama: string) {
+  const cleanName = nama.trim();
+  if (cleanName.length < 2) {
+    throw new AppError('Nama minimal 2 karakter.', 400);
+  }
+
+  const updated = await userModel.updateUserProfile(userId, cleanName);
+  if (!updated) {
+    throw new AppError('Akun pengguna tidak ditemukan.', 404);
+  }
+
+  const freshUser = await userModel.findUserById(userId);
+  if (!freshUser) {
+    throw new AppError('Akun pengguna tidak ditemukan.', 404);
+  }
+
+  const role = normalizeUserRole(freshUser.role_name);
+  const payload: JwtUserPayload = {
+    id: Number(freshUser.id),
+    no_whatsapp: String(freshUser.no_whatsapp),
+    nama: String(freshUser.nama),
+    role,
+  };
+
+  return {
+    user: {
+      id: payload.id,
+      nama: payload.nama,
+      no_whatsapp: payload.no_whatsapp,
+      role: payload.role,
+      is_verified: Boolean(freshUser.is_verified ?? 1),
+      created_at: freshUser.created_at ?? null,
+    },
+    jwt_token: signJwtToken(payload),
+  };
+}
+
+export async function changeCurrentUserPassword(
+  userId: number,
+  currentPassword: string,
+  newPassword: string
+): Promise<void> {
+  if (newPassword.length < 6) {
+    throw new AppError('Password baru minimal 6 karakter.', 400);
+  }
+  if (currentPassword === newPassword) {
+    throw new AppError('Password baru tidak boleh sama dengan password saat ini.', 400);
+  }
+
+  const user = await userModel.findUserById(userId);
+  if (!user) {
+    throw new AppError('Akun pengguna tidak ditemukan.', 404);
+  }
+
+  const check = verifyPassword(currentPassword, user.password);
+  if (!check.valid) {
+    throw new AppError('Password saat ini tidak sesuai.', 400);
+  }
+
+  const hashed = hashPassword(newPassword);
+  await userModel.updateUserPasswordById(userId, hashed);
+}
+
+export async function registerCustomer(nama: string, noWhatsapp: string, password: string) {
+  const cleanName = nama.trim();
+  const cleanPhone = noWhatsapp.trim();
+
+  if (password.length < 6) {
+    throw new AppError('Password minimal 6 karakter.', 400);
+  }
+
+  const existing = await userModel.findUserByPhone(cleanPhone);
+  if (existing) {
+    throw new AppError('Nomor WhatsApp sudah terdaftar. Silakan masuk.', 409);
+  }
+
+  const hashedPassword = hashPassword(password);
   const newUserId = await userModel.createUser({
     role_id: 1,
-    nama,
-    no_whatsapp: noWhatsapp,
-    password,
+    nama: cleanName,
+    no_whatsapp: cleanPhone,
+    password: hashedPassword,
     is_verified: 1,
   });
 
   const payload: JwtUserPayload = {
     id: newUserId,
-    nama,
-    no_whatsapp: noWhatsapp,
+    nama: cleanName,
+    no_whatsapp: cleanPhone,
     role: 'customer',
   };
 
   return {
     id: payload.id,
-    nama,
-    no_whatsapp: noWhatsapp,
+    nama: cleanName,
+    no_whatsapp: cleanPhone,
     role: 'customer' as UserRole,
-    token: `server-token-${noWhatsapp}`,
+    token: `server-token-${cleanPhone}`,
     jwt_token: signJwtToken(payload),
   };
 }
 
 export async function sendOtpCode(noWhatsapp: string, type?: string) {
-  const existing = await userModel.findUserByPhone(noWhatsapp);
+  const cleanPhone = noWhatsapp.trim();
+  const existing = await userModel.findUserByPhone(cleanPhone);
   const isExist = !!existing;
 
   if (type === 'register' && isExist) {
@@ -98,7 +194,7 @@ export async function sendOtpCode(noWhatsapp: string, type?: string) {
   const otpCode = Math.floor(1000 + Math.random() * 9000).toString();
   const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
 
-  await userModel.createOtpCode(noWhatsapp, otpCode, expiresAt);
+  await userModel.createOtpCode(cleanPhone, otpCode, expiresAt);
 
   const templatePesan =
     `🔒 *KODE OTP PUTHU LANANG MALANG*\n\n` +
@@ -108,14 +204,14 @@ export async function sendOtpCode(noWhatsapp: string, type?: string) {
     `_Puthu Lanang Malang — Cita Rasa Pusaka Sejak 1935_`;
 
   try {
-    await sendWhatsAppMessage(noWhatsapp, templatePesan);
+    await sendWhatsAppMessage(cleanPhone, templatePesan);
     return {
       success: true,
       message: 'Kode OTP berhasil dikirim ke nomor WhatsApp Anda.',
     };
   } catch (error) {
     logger.error(
-      { err: error instanceof Error ? error.message : error, noWhatsapp },
+      { err: error instanceof Error ? error.message : error, noWhatsapp: cleanPhone },
       'Gagal mengirim OTP WhatsApp via Fonnte'
     );
 
@@ -139,21 +235,26 @@ export async function verifyOtpCode(params: {
   password?: string;
   is_register?: boolean;
 }) {
-  const validOtp = await userModel.findValidOtp(params.no_whatsapp, params.otp_code);
+  const cleanPhone = params.no_whatsapp.trim();
+  const validOtp = await userModel.findValidOtp(cleanPhone, params.otp_code.trim());
   if (!validOtp) {
-    throw new Error('Kode OTP salah atau sudah kedaluwarsa.');
+    throw new AppError('Kode OTP salah atau sudah kedaluwarsa.', 400);
   }
 
   if (!params.is_register) {
     return { message: 'OTP valid. Silakan reset password Anda.' };
   }
 
-  const registered = await registerCustomer(
-    params.nama || 'Pelanggan',
-    params.no_whatsapp,
-    params.password || ''
-  );
-  await userModel.deleteOtpByPhone(params.no_whatsapp);
+  const cleanName = (params.nama || '').trim();
+  if (cleanName.length < 2) {
+    throw new AppError('Nama lengkap minimal 2 karakter wajib diisi untuk registrasi.', 400);
+  }
+  if (!params.password || params.password.length < 6) {
+    throw new AppError('Password minimal 6 karakter wajib diisi untuk registrasi.', 400);
+  }
+
+  const registered = await registerCustomer(cleanName, cleanPhone, params.password);
+  await userModel.deleteOtpByPhone(cleanPhone);
 
   return {
     message: 'Registrasi & Verifikasi Berhasil!',
@@ -166,21 +267,23 @@ export async function resetPasswordWithOtp(
   otpCode: string,
   newPassword: string
 ) {
+  const cleanPhone = noWhatsapp.trim();
   if (newPassword.length < 6) {
-    throw new Error('Password baru minimal 6 karakter.');
+    throw new AppError('Password baru minimal 6 karakter.', 400);
   }
 
-  const validOtp = await userModel.findValidOtp(noWhatsapp, otpCode);
+  const validOtp = await userModel.findValidOtp(cleanPhone, otpCode.trim());
   if (!validOtp) {
-    throw new Error('Kode OTP salah atau sudah kedaluwarsa.');
+    throw new AppError('Kode OTP salah atau sudah kedaluwarsa.', 400);
   }
 
-  const updated = await userModel.updateUserPassword(noWhatsapp, newPassword);
+  const hashedPassword = hashPassword(newPassword);
+  const updated = await userModel.updateUserPassword(cleanPhone, hashedPassword);
   if (!updated) {
-    throw new Error('Akun tidak ditemukan.');
+    throw new AppError('Akun tidak ditemukan.', 404);
   }
 
-  await userModel.deleteOtpByPhone(noWhatsapp);
+  await userModel.deleteOtpByPhone(cleanPhone);
 }
 
 /**
@@ -214,4 +317,19 @@ export async function issueManagerJwtToken(
 
 export async function updateUserFcmToken(userId: number, fcmToken: string): Promise<void> {
   await userModel.updateUserFcmToken(userId, fcmToken);
+}
+
+export async function listUsersForAdmin(roleFilter?: string) {
+  const rows = await userModel.getAllUsersWithOrderSummary(roleFilter);
+  return rows.map((row) => ({
+    id: Number(row.id),
+    nama: String(row.nama),
+    no_whatsapp: String(row.no_whatsapp),
+    role: normalizeUserRole(row.role_name),
+    is_verified: Boolean(row.is_verified ?? 1),
+    total_orders: Number(row.total_orders ?? 0),
+    total_spent: Number(row.total_spent ?? 0),
+    last_order_at: row.last_order_at ?? null,
+    created_at: row.created_at ?? null,
+  }));
 }
