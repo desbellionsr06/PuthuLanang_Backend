@@ -1,6 +1,8 @@
+import { env } from '../config/env';
 import { AppError } from '../errors/AppError';
 import { logger } from '../config/logger';
 import { JwtUserPayload } from '../types';
+import { isAdminRole } from '../utils/role';
 import {
   insertOrderInDb,
   updateOrderSnapInDb,
@@ -28,7 +30,7 @@ function todayIso(): string {
  * Mendukung bypass untuk keperluan testing via BYPASS_OPERATING_HOURS=true.
  */
 export function isWithinOperatingHours(): boolean {
-  if (process.env.BYPASS_OPERATING_HOURS === 'true') {
+  if (env.BYPASS_OPERATING_HOURS || process.env.BYPASS_OPERATING_HOURS === 'true') {
     return true;
   }
   const now = new Date();
@@ -188,11 +190,28 @@ export async function createOrder(user: JwtUserPayload, input: CreateOrderInput)
   };
 }
 
-export async function getOrdersForUser(userId: number): Promise<OrderRow[]> {
-  return findOrdersByUserId(userId);
+export async function getOrdersForUser(userId: number, status?: string): Promise<OrderRow[]> {
+  return findOrdersByUserId(userId, status);
 }
 
 export async function markOrderComplete(orderId: number, userId: number): Promise<void> {
+  const order = await findOrderById(orderId);
+  if (!order || Number(order.user_id) !== userId) {
+    throw new AppError('Pesanan tidak ditemukan atau Anda tidak memiliki akses.', 404);
+  }
+  if (order.status === 'Dibatalkan') {
+    throw new AppError('Pesanan yang sudah dibatalkan tidak dapat ditandai selesai.', 400);
+  }
+  if (order.status === 'Selesai') {
+    return;
+  }
+  if (order.payment_method !== 'cash' && order.payment_status === 'pending') {
+    throw new AppError(
+      'Pembayaran digital belum terkonfirmasi. Selesaikan pembayaran terlebih dahulu sebelum menandai pesanan selesai.',
+      400
+    );
+  }
+
   const success = await markOrderCompleteInDb(orderId, userId);
   if (!success) {
     throw new AppError('Pesanan tidak ditemukan atau Anda tidak memiliki akses.', 404);
@@ -239,4 +258,21 @@ export async function getSalesChartData(rawDays?: number) {
 
 export async function getInvoiceDetails(identifier: string | number): Promise<OrderRow | null> {
   return findOrderByInvoice(identifier);
+}
+
+export async function getInvoiceDetailsForUser(
+  identifier: string | number,
+  requester: JwtUserPayload
+): Promise<OrderRow | null> {
+  const order = await findOrderByInvoice(identifier);
+  if (!order) {
+    return null;
+  }
+
+  const isOwner = Number(order.user_id) === Number(requester.id);
+  if (!isOwner && !isAdminRole(requester.role)) {
+    throw new AppError('Akses ditolak. Anda tidak memiliki izin melihat detail pesanan ini.', 403);
+  }
+
+  return order;
 }
