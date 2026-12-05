@@ -82,11 +82,16 @@ export async function updateOrderSnapInDb(
   );
 }
 
-export async function findOrdersByUserId(userId: number): Promise<OrderRow[]> {
-  const [rows] = await db.query<OrderRow[]>(
-    `SELECT
+export async function findOrdersByUserId(userId: number, status?: string): Promise<OrderRow[]> {
+  let query = `SELECT
        CONCAT('ORD-', id) AS id,
        CONCAT('ORD-', id) AS order_id,
+       id AS raw_id,
+       user_id,
+       name,
+       name AS customer_name,
+       phone,
+       phone AS customer_phone,
        qr_token AS qr_code_token,
        antrean,
        status,
@@ -103,10 +108,17 @@ export async function findOrdersByUserId(userId: number): Promise<OrderRow[]> {
        DATE_FORMAT(estimated_ready_at, '%Y-%m-%d %H:%i:%s') AS estimated_ready_at,
        created_at
      FROM orders
-     WHERE user_id = ?
-     ORDER BY created_at DESC, id DESC`,
-    [userId]
-  );
+     WHERE user_id = ?`;
+  const params: Array<number | string> = [userId];
+
+  if (status && status !== 'Semua') {
+    query += ' AND status = ?';
+    params.push(status);
+  }
+
+  query += ' ORDER BY created_at DESC, id DESC';
+
+  const [rows] = await db.query<OrderRow[]>(query, params);
   return rows;
 }
 
@@ -267,7 +279,7 @@ export async function getAdminStatsFromDb() {
       "SELECT COUNT(*) AS n FROM orders WHERE status IN ('Baru', 'Sedang Dikukus', 'Menunggu Pembayaran', 'Diproses')"
     ),
     db.query<RowDataPacket[]>('SELECT COUNT(*) AS n FROM menu'),
-    db.query<RowDataPacket[]>('SELECT COUNT(DISTINCT COALESCE(user_id, phone)) AS n FROM orders'),
+    db.query<RowDataPacket[]>('SELECT COUNT(*) AS n FROM users WHERE role_id = 1'),
   ]);
 
   return {
