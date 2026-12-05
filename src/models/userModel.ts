@@ -21,12 +21,25 @@ export interface OtpRow extends RowDataPacket {
   expires_at: string;
 }
 
+export interface CustomerSummaryRow extends RowDataPacket {
+  id: number;
+  role_id: number;
+  role_name: string;
+  nama: string;
+  no_whatsapp: string;
+  is_verified: number;
+  created_at: string;
+  total_orders: number;
+  total_spent: number;
+  last_order_at: string | null;
+}
+
 /**
  * Mencari user berdasarkan ID dengan join tabel roles
  */
 export async function findUserById(userId: number): Promise<UserRow | null> {
   const [rows] = await db.query<UserRow[]>(
-    `SELECT u.id, u.role_id, u.nama, u.no_whatsapp, u.password, u.fcm_token, u.is_verified,
+    `SELECT u.id, u.role_id, u.nama, u.no_whatsapp, u.password, u.fcm_token, u.is_verified, u.created_at,
             COALESCE(r.name, 'customer') AS role_name
      FROM users u
      LEFT JOIN roles r ON u.role_id = r.id
@@ -41,7 +54,7 @@ export async function findUserById(userId: number): Promise<UserRow | null> {
  */
 export async function findUserByPhone(phone: string): Promise<UserRow | null> {
   const [rows] = await db.query<UserRow[]>(
-    `SELECT u.id, u.role_id, u.nama, u.no_whatsapp, u.password, u.fcm_token, u.is_verified,
+    `SELECT u.id, u.role_id, u.nama, u.no_whatsapp, u.password, u.fcm_token, u.is_verified, u.created_at,
             COALESCE(r.name, 'customer') AS role_name
      FROM users u
      LEFT JOIN roles r ON u.role_id = r.id
@@ -88,7 +101,7 @@ export async function createUser(data: {
 }
 
 /**
- * Memperbarui password user
+ * Memperbarui password user berdasarkan nomor WhatsApp
  */
 export async function updateUserPassword(phone: string, newPassword: string): Promise<boolean> {
   const [result] = await db.query<ResultSetHeader>(
@@ -96,6 +109,63 @@ export async function updateUserPassword(phone: string, newPassword: string): Pr
     [newPassword, phone]
   );
   return result.affectedRows > 0;
+}
+
+/**
+ * Memperbarui password user berdasarkan ID
+ */
+export async function updateUserPasswordById(userId: number, newPassword: string): Promise<boolean> {
+  const [result] = await db.query<ResultSetHeader>(
+    'UPDATE users SET password = ? WHERE id = ?',
+    [newPassword, userId]
+  );
+  return result.affectedRows > 0;
+}
+
+/**
+ * Memperbarui nama profil user berdasarkan ID
+ */
+export async function updateUserProfile(userId: number, nama: string): Promise<boolean> {
+  const [result] = await db.query<ResultSetHeader>(
+    'UPDATE users SET nama = ? WHERE id = ?',
+    [nama, userId]
+  );
+  return result.affectedRows > 0;
+}
+
+/**
+ * Mengambil daftar user beserta ringkasan jumlah pesanan untuk Dashboard Web Admin.
+ * Kompatibel dengan MySQL 8 ONLY_FULL_GROUP_BY.
+ */
+export async function getAllUsersWithOrderSummary(roleFilter?: string): Promise<CustomerSummaryRow[]> {
+  let query = `
+    SELECT
+      u.id,
+      u.role_id,
+      COALESCE(r.name, 'customer') AS role_name,
+      u.nama,
+      u.no_whatsapp,
+      u.is_verified,
+      u.created_at,
+      COUNT(o.id) AS total_orders,
+      COALESCE(SUM(CASE WHEN o.status != 'Dibatalkan' THEN COALESCE(o.total, 0) ELSE 0 END), 0) AS total_spent,
+      MAX(o.created_at) AS last_order_at
+    FROM users u
+    LEFT JOIN roles r ON u.role_id = r.id
+    LEFT JOIN orders o ON o.user_id = u.id
+  `;
+  const params: string[] = [];
+  if (roleFilter && roleFilter !== 'all') {
+    query += ' WHERE COALESCE(r.name, \'customer\') = ?';
+    params.push(roleFilter.toLowerCase());
+  }
+  query += `
+    GROUP BY u.id, u.role_id, r.name, u.nama, u.no_whatsapp, u.is_verified, u.created_at
+    ORDER BY u.created_at DESC, u.id DESC
+  `;
+
+  const [rows] = await db.query<CustomerSummaryRow[]>(query, params);
+  return rows;
 }
 
 /**
