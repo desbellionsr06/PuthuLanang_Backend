@@ -8,9 +8,10 @@ export async function createOrder(req: AuthenticatedRequest, res: Response): Pro
     const data = await orderService.createOrder(req.user!, req.body);
     res.json({ message: 'Pesanan berhasil dibuat', data });
   } catch (err: any) {
+    console.error('[orderController.createOrder] Error:', err);
     const message = err instanceof Error ? err.message : 'Gagal membuat pesanan.';
     const statusCode = err?.statusCode || (message.includes('operasional') ? 400 : 500);
-    res.status(statusCode).json({ error: message });
+    res.status(statusCode).json({ status: 'error', error: message, message });
   }
 }
 
@@ -20,8 +21,9 @@ export async function getUserOrders(req: AuthenticatedRequest, res: Response): P
     const rows = await orderService.getOrdersForUser(req.user!.id, status);
     res.json({ data: rows });
   } catch (err) {
+    console.error('[orderController.getUserOrders] Error:', err);
     const message = err instanceof Error ? err.message : 'Gagal mengambil riwayat pesanan.';
-    res.status(500).json({ error: message });
+    res.status(500).json({ status: 'error', error: message, message });
   }
 }
 

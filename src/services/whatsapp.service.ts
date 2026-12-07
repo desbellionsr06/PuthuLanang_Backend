@@ -2,6 +2,7 @@
 import axios from 'axios';
 import { env } from '../config/env';
 import { logger } from '../config/logger';
+import { toFonntePhone } from '../utils/phone';
 
 export interface FonnteSendResponse {
   status: boolean;
@@ -26,9 +27,9 @@ export const sendWhatsAppMessage = async (
 ): Promise<FonnteSendResponse> => {
   const token = (process.env.FONNTE_TOKEN || env.FONNTE_TOKEN || '').trim();
 
-  // Bersihkan karakter non-digit dari nomor telepon
-  const cleanPhone = targetNumber.replace(/[^\d+]/g, '').trim();
-  if (!cleanPhone) {
+  // Normalisasi target ke format digit internasional `628...` agar diterima konsisten oleh Fonnte
+  const cleanPhone = toFonntePhone(targetNumber);
+  if (!cleanPhone || cleanPhone.length < 10) {
     throw new Error('Nomor WhatsApp tujuan tidak valid.');
   }
 
@@ -81,6 +82,12 @@ export const sendWhatsAppMessage = async (
       'Gagal menghubungi server WhatsApp Fonnte';
 
     logger.error({ target: cleanPhone, err: errMsg }, 'Error API Fonnte');
+    console.error('[whatsapp.service.sendWhatsAppMessage] Error API Fonnte:', {
+      target: cleanPhone,
+      status: error?.response?.status,
+      data: error?.response?.data,
+      message: errMsg,
+    });
 
     // Jika di dev mode, jangan blokir alur registrasi jika Fonnte bermasalah
     if (env.DEV_MODE) {

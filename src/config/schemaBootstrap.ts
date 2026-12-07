@@ -1,5 +1,8 @@
 import { RowDataPacket } from 'mysql2';
 import { db } from './db';
+import { env } from './env';
+
+let schemaReadyPromise: Promise<void> | null = null;
 
 async function ensureColumn(table: string, column: string, alterSql: string): Promise<void> {
   const [rows] = await db.query<RowDataPacket[]>(
@@ -20,7 +23,9 @@ async function ensureColumn(table: string, column: string, alterSql: string): Pr
 export async function bootstrapDatabaseSchema(): Promise<void> {
   const conn = await db.getConnection();
   try {
-    console.log('✅ Berhasil terhubung ke database MySQL.');
+    console.log(
+      `✅ Berhasil terhubung ke database MySQL (${env.DB_USER}@${env.DB_HOST}:${env.DB_PORT}/${env.DB_NAME}).`
+    );
   } finally {
     conn.release();
   }
@@ -32,10 +37,36 @@ export async function bootstrapDatabaseSchema(): Promise<void> {
       name VARCHAR(30) NOT NULL UNIQUE
     )
   `);
-  await db.query(`INSERT IGNORE INTO roles (id, name) VALUES (1, 'customer'), (2, 'owner'), (3, 'cashier'), (4, 'manager')`);
+  await db.query(
+    `INSERT IGNORE INTO roles (id, name) VALUES (1, 'customer'), (2, 'owner'), (3, 'cashier'), (4, 'manager')`
+  );
+
+  await db.query(`
+    CREATE TABLE IF NOT EXISTS users (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      role_id INT NOT NULL DEFAULT 1,
+      nama VARCHAR(100) NOT NULL,
+      no_whatsapp VARCHAR(30) NOT NULL UNIQUE,
+      password VARCHAR(255) NOT NULL,
+      fcm_token VARCHAR(255) NULL,
+      is_verified TINYINT(1) DEFAULT 1,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )
+  `);
 
   await ensureColumn('users', 'role_id', 'ALTER TABLE users ADD COLUMN role_id INT NOT NULL DEFAULT 1 AFTER id');
   await ensureColumn('users', 'fcm_token', 'ALTER TABLE users ADD COLUMN fcm_token VARCHAR(255) NULL AFTER password');
+  await ensureColumn('users', 'is_verified', 'ALTER TABLE users ADD COLUMN is_verified TINYINT(1) DEFAULT 1');
+
+  await db.query(`
+    CREATE TABLE IF NOT EXISTS otp_codes (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      no_whatsapp VARCHAR(30) NOT NULL,
+      otp_code VARCHAR(10) NOT NULL,
+      expires_at DATETIME NOT NULL,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )
+  `);
 
   // 2. Kategori Data Master
   await db.query(`
@@ -54,6 +85,8 @@ export async function bootstrapDatabaseSchema(): Promise<void> {
       deskripsi TEXT NULL,
       gambar VARCHAR(255) NULL,
       tersedia TINYINT(1) DEFAULT 1,
+      estimasi_waktu_kukus INT NULL DEFAULT 15,
+      takaran_porsi VARCHAR(100) NULL,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     )
   `);
@@ -61,8 +94,12 @@ export async function bootstrapDatabaseSchema(): Promise<void> {
   await ensureColumn('menu', 'deskripsi', 'ALTER TABLE menu ADD COLUMN deskripsi TEXT NULL');
   await ensureColumn('menu', 'gambar', 'ALTER TABLE menu ADD COLUMN gambar VARCHAR(255) NULL');
   await ensureColumn('menu', 'tersedia', 'ALTER TABLE menu ADD COLUMN tersedia TINYINT(1) DEFAULT 1');
-  await ensureColumn('menu', 'estimasi_waktu_kukus', 'ALTER TABLE menu ADD COLUMN estimasi_waktu_kukus INT NULL DEFAULT 15 AFTER stock');
-  await ensureColumn('menu', 'takaran_porsi', 'ALTER TABLE menu ADD COLUMN takaran_porsi VARCHAR(100) NULL AFTER estimasi_waktu_kukus');
+  await ensureColumn(
+    'menu',
+    'estimasi_waktu_kukus',
+    'ALTER TABLE menu ADD COLUMN estimasi_waktu_kukus INT NULL DEFAULT 15'
+  );
+  await ensureColumn('menu', 'takaran_porsi', 'ALTER TABLE menu ADD COLUMN takaran_porsi VARCHAR(100) NULL');
 
   await db.query(`
     CREATE TABLE IF NOT EXISTS outlets (
@@ -80,16 +117,40 @@ export async function bootstrapDatabaseSchema(): Promise<void> {
   `);
 
   // 3. Kategori Transaksi, Log & Hasil AI
-  await ensureColumn('orders', 'summary_items', 'ALTER TABLE orders ADD COLUMN summary_items TEXT NULL AFTER total');
-  await ensureColumn('orders', 'user_id', 'ALTER TABLE orders ADD COLUMN user_id INT NULL AFTER id');
-  await ensureColumn('orders', 'name', 'ALTER TABLE orders ADD COLUMN name VARCHAR(100) NULL AFTER user_id');
-  await ensureColumn('orders', 'phone', 'ALTER TABLE orders ADD COLUMN phone VARCHAR(20) NULL AFTER name');
-  await ensureColumn('orders', 'payment_method', "ALTER TABLE orders ADD COLUMN payment_method VARCHAR(30) NOT NULL DEFAULT 'cash' AFTER total");
-  await ensureColumn('orders', 'payment_status', "ALTER TABLE orders ADD COLUMN payment_status VARCHAR(30) NOT NULL DEFAULT 'pending' AFTER payment_method");
-  await ensureColumn('orders', 'snap_token', 'ALTER TABLE orders ADD COLUMN snap_token VARCHAR(255) NULL AFTER payment_status');
-  await ensureColumn('orders', 'snap_redirect_url', 'ALTER TABLE orders ADD COLUMN snap_redirect_url VARCHAR(500) NULL AFTER snap_token');
-  await ensureColumn('orders', 'estimated_minutes', 'ALTER TABLE orders ADD COLUMN estimated_minutes INT NULL AFTER summary_items');
-  await ensureColumn('orders', 'estimated_ready_at', 'ALTER TABLE orders ADD COLUMN estimated_ready_at DATETIME NULL AFTER estimated_minutes');
+  await db.query(`
+    CREATE TABLE IF NOT EXISTS orders (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      user_id INT NULL,
+      name VARCHAR(100) NULL,
+      phone VARCHAR(20) NULL,
+      pickup_time VARCHAR(50) NULL,
+      pickup_date DATE NULL,
+      total INT NOT NULL DEFAULT 0,
+      payment_method VARCHAR(30) NOT NULL DEFAULT 'cash',
+      payment_status VARCHAR(30) NOT NULL DEFAULT 'pending',
+      snap_token VARCHAR(255) NULL,
+      snap_redirect_url VARCHAR(500) NULL,
+      summary_items TEXT NULL,
+      notes TEXT NULL,
+      qr_token VARCHAR(64) NULL,
+      antrean INT NULL,
+      status VARCHAR(30) DEFAULT 'Sedang Dikukus',
+      estimated_minutes INT NULL,
+      estimated_ready_at DATETIME NULL,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )
+  `);
+
+  await ensureColumn('orders', 'user_id', 'ALTER TABLE orders ADD COLUMN user_id INT NULL');
+  await ensureColumn('orders', 'name', 'ALTER TABLE orders ADD COLUMN name VARCHAR(100) NULL');
+  await ensureColumn('orders', 'phone', 'ALTER TABLE orders ADD COLUMN phone VARCHAR(20) NULL');
+  await ensureColumn('orders', 'summary_items', 'ALTER TABLE orders ADD COLUMN summary_items TEXT NULL');
+  await ensureColumn('orders', 'payment_method', "ALTER TABLE orders ADD COLUMN payment_method VARCHAR(30) NOT NULL DEFAULT 'cash'");
+  await ensureColumn('orders', 'payment_status', "ALTER TABLE orders ADD COLUMN payment_status VARCHAR(30) NOT NULL DEFAULT 'pending'");
+  await ensureColumn('orders', 'snap_token', 'ALTER TABLE orders ADD COLUMN snap_token VARCHAR(255) NULL');
+  await ensureColumn('orders', 'snap_redirect_url', 'ALTER TABLE orders ADD COLUMN snap_redirect_url VARCHAR(500) NULL');
+  await ensureColumn('orders', 'estimated_minutes', 'ALTER TABLE orders ADD COLUMN estimated_minutes INT NULL');
+  await ensureColumn('orders', 'estimated_ready_at', 'ALTER TABLE orders ADD COLUMN estimated_ready_at DATETIME NULL');
 
   await db.query(`
     CREATE TABLE IF NOT EXISTS ai_predictions_logs (
@@ -119,4 +180,20 @@ export async function bootstrapDatabaseSchema(): Promise<void> {
     )
   `);
 }
+
+/**
+ * Lazy/idempotent schema initializer.
+ * Jika startup sempat gagal karena DB belum siap atau baru direstore,
+ * pemanggilan pertama yang berhasil akan menandai skema siap.
+ */
+export async function ensureSchemaReady(): Promise<void> {
+  if (!schemaReadyPromise) {
+    schemaReadyPromise = bootstrapDatabaseSchema().catch((err) => {
+      schemaReadyPromise = null;
+      throw err;
+    });
+  }
+  return schemaReadyPromise;
+}
+
 

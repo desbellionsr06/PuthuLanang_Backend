@@ -1,6 +1,8 @@
 import { ResultSetHeader, RowDataPacket } from 'mysql2';
 import { db } from '../config/db';
+import { ensureSchemaReady } from '../config/schemaBootstrap';
 import { AppError } from '../errors/AppError';
+import { getPhoneVariants, normalizePhoneNumber } from '../utils/phone';
 
 export interface UserRow extends RowDataPacket {
   id: number;
@@ -50,16 +52,22 @@ export async function findUserById(userId: number): Promise<UserRow | null> {
 }
 
 /**
- * Mencari user berdasarkan nomor WhatsApp
+ * Mencari user berdasarkan nomor WhatsApp (mendukung variasi format 08..., 628..., +628...)
  */
 export async function findUserByPhone(phone: string): Promise<UserRow | null> {
+  await ensureSchemaReady();
+  const variants = getPhoneVariants(phone);
+  if (variants.length === 0) return null;
+
+  const placeholders = variants.map(() => '?').join(', ');
   const [rows] = await db.query<UserRow[]>(
     `SELECT u.id, u.role_id, u.nama, u.no_whatsapp, u.password, u.fcm_token, u.is_verified, u.created_at,
             COALESCE(r.name, 'customer') AS role_name
      FROM users u
      LEFT JOIN roles r ON u.role_id = r.id
-     WHERE u.no_whatsapp = ? LIMIT 1`,
-    [phone]
+     WHERE u.no_whatsapp IN (${placeholders})
+     LIMIT 1`,
+    variants
   );
   return rows[0] || null;
 }
@@ -101,12 +109,17 @@ export async function createUser(data: {
 }
 
 /**
- * Memperbarui password user berdasarkan nomor WhatsApp
+ * Memperbarui password user berdasarkan nomor WhatsApp (mendukung variasi format 08... maupun 628...)
  */
 export async function updateUserPassword(phone: string, newPassword: string): Promise<boolean> {
+  await ensureSchemaReady();
+  const variants = getPhoneVariants(phone);
+  if (variants.length === 0) return false;
+
+  const placeholders = variants.map(() => '?').join(', ');
   const [result] = await db.query<ResultSetHeader>(
-    'UPDATE users SET password = ? WHERE no_whatsapp = ?',
-    [newPassword, phone]
+    `UPDATE users SET password = ? WHERE no_whatsapp IN (${placeholders})`,
+    [newPassword, ...variants]
   );
   return result.affectedRows > 0;
 }
@@ -254,7 +267,12 @@ export async function upsertManagerUser(
 // ----------------- OTP Model Queries -----------------
 
 export async function deleteOtpByPhone(noWhatsapp: string): Promise<void> {
-  await db.query('DELETE FROM otp_codes WHERE no_whatsapp = ?', [noWhatsapp]);
+  await ensureSchemaReady();
+  const variants = getPhoneVariants(noWhatsapp);
+  if (variants.length === 0) return;
+
+  const placeholders = variants.map(() => '?').join(', ');
+  await db.query(`DELETE FROM otp_codes WHERE no_whatsapp IN (${placeholders})`, variants);
 }
 
 export async function createOtpCode(
@@ -262,20 +280,27 @@ export async function createOtpCode(
   otpCode: string,
   expiresAt: Date
 ): Promise<void> {
-  await deleteOtpByPhone(noWhatsapp);
+  await ensureSchemaReady();
+  const canonicalPhone = normalizePhoneNumber(noWhatsapp);
+  await deleteOtpByPhone(canonicalPhone);
   await db.query('INSERT INTO otp_codes (no_whatsapp, otp_code, expires_at) VALUES (?, ?, ?)', [
-    noWhatsapp,
+    canonicalPhone,
     otpCode,
     expiresAt,
   ]);
 }
 
 export async function findValidOtp(noWhatsapp: string, otpCode: string): Promise<OtpRow | null> {
+  await ensureSchemaReady();
+  const variants = getPhoneVariants(noWhatsapp);
+  if (variants.length === 0) return null;
+
+  const placeholders = variants.map(() => '?').join(', ');
   const [rows] = await db.query<OtpRow[]>(
     `SELECT * FROM otp_codes
-     WHERE no_whatsapp = ? AND otp_code = ? AND expires_at > NOW()
+     WHERE no_whatsapp IN (${placeholders}) AND otp_code = ? AND expires_at > NOW()
      ORDER BY id DESC LIMIT 1`,
-    [noWhatsapp, otpCode]
+    [...variants, otpCode]
   );
   return rows[0] || null;
 }

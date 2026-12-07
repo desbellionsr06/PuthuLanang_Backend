@@ -1,5 +1,6 @@
 import { ResultSetHeader, RowDataPacket } from 'mysql2';
 import { db } from '../config/db';
+import { ensureSchemaReady } from '../config/schemaBootstrap';
 import { AiFeatureType, AiVerificationStatus } from '../types';
 
 export interface AiLogDbRow extends RowDataPacket {
@@ -127,19 +128,21 @@ export async function findLatestVerifiedAiFromDb(
 }
 
 export async function getAiLogStatsFromDb() {
+  await ensureSchemaReady();
   const [rows] = await db.query<RowDataPacket[]>(`
     SELECT
       COUNT(*) AS total_logs,
-      SUM(CASE WHEN verification_status = 'pending' THEN 1 ELSE 0 END) AS pending_count,
-      SUM(CASE WHEN verification_status = 'verified' THEN 1 ELSE 0 END) AS verified_count,
-      SUM(CASE WHEN verification_status = 'rejected' THEN 1 ELSE 0 END) AS rejected_count
+      COALESCE(SUM(CASE WHEN verification_status = 'pending' THEN 1 ELSE 0 END), 0) AS pending_count,
+      COALESCE(SUM(CASE WHEN verification_status = 'verified' THEN 1 ELSE 0 END), 0) AS verified_count,
+      COALESCE(SUM(CASE WHEN verification_status = 'rejected' THEN 1 ELSE 0 END), 0) AS rejected_count
     FROM ai_predictions_logs
   `);
 
-  const total = Number(rows[0]?.total_logs ?? 0);
-  const pending = Number(rows[0]?.pending_count ?? 0);
-  const verified = Number(rows[0]?.verified_count ?? 0);
-  const rejected = Number(rows[0]?.rejected_count ?? 0);
+  const row = rows?.[0];
+  const total = Number(row?.total_logs ?? 0);
+  const pending = Number(row?.pending_count ?? 0);
+  const verified = Number(row?.verified_count ?? 0);
+  const rejected = Number(row?.rejected_count ?? 0);
   const rate = total > 0 ? Math.round(((verified + rejected) / total) * 100) : 0;
 
   return {

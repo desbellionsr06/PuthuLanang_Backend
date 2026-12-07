@@ -15,10 +15,11 @@ export async function getAdminOrders(req: Request, res: Response): Promise<void>
   try {
     const status = typeof req.query.status === 'string' ? req.query.status : undefined;
     const rows = await orderService.getAdminOrders(status);
-    res.json({ data: rows });
+    res.json({ data: Array.isArray(rows) ? rows : [] });
   } catch (err) {
+    console.error('[adminController.getAdminOrders] Error mengambil daftar pesanan admin:', err);
     const message = err instanceof Error ? err.message : 'Gagal mengambil pesanan.';
-    res.status(500).json({ error: message });
+    res.status(500).json({ status: 'error', error: message, message });
   }
 }
 
@@ -66,8 +67,9 @@ export async function updateOrderStatus(req: Request, res: Response): Promise<vo
       },
     });
   } catch (err) {
+    console.error('[adminController.updateOrderStatus] Error mengubah status pesanan:', err);
     const message = err instanceof Error ? err.message : 'Gagal mengubah status pesanan.';
-    res.status(500).json({ error: message });
+    res.status(500).json({ status: 'error', error: message, message });
   }
 }
 
@@ -76,8 +78,9 @@ export async function getStats(_req: Request, res: Response): Promise<void> {
     const stats = await orderService.getAdminStats();
     res.json(stats);
   } catch (err) {
+    console.error('[adminController.getStats] Error mengambil statistik admin:', err);
     const message = err instanceof Error ? err.message : 'Gagal mengambil statistik.';
-    res.status(500).json({ error: message });
+    res.status(500).json({ status: 'error', error: message, message });
   }
 }
 

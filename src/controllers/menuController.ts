@@ -103,20 +103,22 @@ export function validateStrictMenuInput(
 export async function getAllMenu(_req: Request, res: Response): Promise<void> {
   try {
     const results = await menuService.getAllMenu();
-    res.json(results);
+    res.json(Array.isArray(results) ? results : []);
   } catch (err) {
+    console.error('[menuController.getAllMenu] Error mengambil daftar menu:', err);
     const message = err instanceof Error ? err.message : 'Gagal mengambil daftar menu.';
-    res.status(500).json({ error: message });
+    res.status(500).json({ status: 'error', error: message, message });
   }
 }
 
 export async function getAdminMenu(_req: Request, res: Response): Promise<void> {
   try {
     const results = await menuService.getAllMenu();
-    res.json({ data: results });
+    res.json({ data: Array.isArray(results) ? results : [] });
   } catch (err) {
+    console.error('[menuController.getAdminMenu] Error mengambil daftar menu admin:', err);
     const message = err instanceof Error ? err.message : 'Gagal mengambil daftar menu.';
-    res.status(500).json({ error: message });
+    res.status(500).json({ status: 'error', error: message, message });
   }
 }
 

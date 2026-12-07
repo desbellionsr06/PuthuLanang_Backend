@@ -1,50 +1,79 @@
 import { Request, Response } from 'express';
+import { isTransientDbConnectionError } from '../config/db';
 import { env } from '../config/env';
 import { AppError } from '../errors/AppError';
 import { verifyJwtToken } from '../middlewares/authMiddleware';
 import * as authService from '../services/authService';
 import { AuthenticatedRequest } from '../types';
 
-function resolveErrorStatus(err: unknown, fallbackStatus = 400): number {
+function respondAuthError(res: Response, context: string, err: unknown, fallbackMessage: string): void {
   if (err instanceof AppError) {
-    return err.statusCode;
+    res.status(err.statusCode).json({
+      status: 'error',
+      success: false,
+      message: err.message,
+    });
+    return;
   }
-  return fallbackStatus;
+
+  const dbCode = (err as { code?: string })?.code;
+  const rawMessage = err instanceof Error ? err.message : fallbackMessage;
+  console.error(`[${context}] Unexpected error:`, {
+    code: dbCode,
+    message: rawMessage,
+    stack: err instanceof Error ? err.stack : undefined,
+  });
+
+  if (isTransientDbConnectionError(err)) {
+    res.status(503).json({
+      status: 'error',
+      success: false,
+      message: 'Koneksi ke database sedang terganggu. Silakan coba lagi beberapa saat.',
+    });
+    return;
+  }
+
+  res.status(500).json({
+    status: 'error',
+    success: false,
+    message: env.NODE_ENV === 'production' ? fallbackMessage : rawMessage,
+  });
 }
 
 export async function login(req: Request, res: Response): Promise<void> {
   try {
-    const data = await authService.loginCustomer(req.body.no_whatsapp, req.body.password);
-    res.json({ message: 'Login berhasil', data });
+    const rawPhone = req.body.no_whatsapp ?? req.body.phone ?? req.body.no_wa;
+    const data = await authService.loginCustomer(String(rawPhone || ''), String(req.body.password || ''));
+    res.json({ status: 'success', success: true, message: 'Login berhasil', data });
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Login gagal.';
-    res.status(resolveErrorStatus(err, 400)).json({ message });
+    respondAuthError(res, 'authController.login', err, 'Terjadi kesalahan server saat login.');
   }
 }
 
 export async function verifySession(req: Request, res: Response): Promise<void> {
   const bearer = (req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim();
   if (!bearer) {
-    res.status(401).json({ valid: false, message: 'Token tidak disertakan.' });
+    res.status(401).json({ valid: false, status: 'error', message: 'Token tidak disertakan.' });
     return;
   }
 
   const payload = verifyJwtToken(bearer);
   if (!payload) {
-    res.status(401).json({ valid: false, message: 'Token tidak valid atau sudah kedaluwarsa.' });
+    res.status(401).json({ valid: false, status: 'error', message: 'Token tidak valid atau sudah kedaluwarsa.' });
     return;
   }
 
   try {
     const user = await authService.verifyActiveSession(payload.id);
     if (!user) {
-      res.status(401).json({ valid: false, message: 'Akun tidak ditemukan atau sudah dihapus.' });
+      res.status(401).json({ valid: false, status: 'error', message: 'Akun tidak ditemukan atau sudah dihapus.' });
       return;
     }
     res.json({ valid: true, user });
   } catch (err) {
+    console.error('[authController.verifySession] Error:', err);
     const message = err instanceof Error ? err.message : 'Gagal memverifikasi sesi.';
-    res.status(500).json({ valid: false, message });
+    res.status(500).json({ valid: false, status: 'error', message });
   }
 }
 
@@ -53,8 +82,7 @@ export async function getProfile(req: AuthenticatedRequest, res: Response): Prom
     const data = await authService.getCurrentUserProfile(req.user!.id);
     res.json({ status: 'success', data });
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Gagal mengambil profil pengguna.';
-    res.status(resolveErrorStatus(err, 500)).json({ status: 'error', message });
+    respondAuthError(res, 'authController.getProfile', err, 'Gagal mengambil profil pengguna.');
   }
 }
 
@@ -68,8 +96,7 @@ export async function updateProfile(req: AuthenticatedRequest, res: Response): P
       jwt_token: result.jwt_token,
     });
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Gagal memperbarui profil pengguna.';
-    res.status(resolveErrorStatus(err, 400)).json({ status: 'error', message });
+    respondAuthError(res, 'authController.updateProfile', err, 'Gagal memperbarui profil pengguna.');
   }
 }
 
@@ -85,70 +112,103 @@ export async function changePassword(req: AuthenticatedRequest, res: Response): 
       message: 'Password berhasil diperbarui.',
     });
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Gagal mengubah password.';
-    res.status(resolveErrorStatus(err, 400)).json({ status: 'error', message });
+    respondAuthError(res, 'authController.changePassword', err, 'Gagal mengubah password.');
   }
 }
 
 export async function register(req: Request, res: Response): Promise<void> {
   try {
+    const rawPhone = req.body.no_whatsapp ?? req.body.phone ?? req.body.no_wa;
     const data = await authService.registerCustomer(
-      req.body.nama,
-      req.body.no_whatsapp,
-      req.body.password
+      String(req.body.nama || ''),
+      String(rawPhone || ''),
+      String(req.body.password || '')
     );
-    res.status(201).json({ message: 'Registrasi berhasil!', data });
+    res.status(201).json({ status: 'success', success: true, message: 'Registrasi berhasil!', data });
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Registrasi gagal.';
-    res.status(resolveErrorStatus(err, 400)).json({ message });
+    respondAuthError(res, 'authController.register', err, 'Terjadi kesalahan server saat registrasi.');
   }
 }
 
 export async function sendOtp(req: Request, res: Response): Promise<void> {
+  const rawPhone = req.body.no_whatsapp ?? req.body.phone ?? req.body.no_wa;
+  const type = typeof req.body.type === 'string' ? req.body.type.trim().toLowerCase() : undefined;
+
+  if (!rawPhone || !String(rawPhone).trim()) {
+    res.status(400).json({
+      status: 'error',
+      success: false,
+      message: 'Nomor WhatsApp wajib diisi.',
+    });
+    return;
+  }
+
   try {
-    const result = await authService.sendOtpCode(String(req.body.no_whatsapp), req.body.type);
-    res.json(result);
+    const result = await authService.sendOtpCode(String(rawPhone), type);
+    res.json({ status: 'success', ...result });
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Gagal mengirim OTP.';
-    const status = message.includes('WhatsApp') && !env.DEV_MODE ? 502 : resolveErrorStatus(err, 400);
-    res.status(status).json({ success: false, message });
+    respondAuthError(res, 'authController.sendOtp', err, 'Terjadi kesalahan server saat mengirim OTP.');
   }
 }
 
 export async function verifyOtp(req: Request, res: Response): Promise<void> {
+  const rawPhone = req.body.no_whatsapp ?? req.body.phone ?? req.body.no_wa;
+  const { nama, password, otp_code, is_register } = req.body;
+  if (!rawPhone || !otp_code) {
+    res.status(400).json({
+      status: 'error',
+      success: false,
+      message: 'Nomor WhatsApp dan kode OTP wajib diisi.',
+    });
+    return;
+  }
+
   try {
     const result = await authService.verifyOtpCode({
-      nama: req.body.nama,
-      no_whatsapp: String(req.body.no_whatsapp),
-      password: req.body.password,
-      otp_code: String(req.body.otp_code),
-      is_register: Boolean(req.body.is_register),
+      nama,
+      no_whatsapp: String(rawPhone),
+      password,
+      otp_code: String(otp_code),
+      is_register: Boolean(is_register),
     });
-    res.json(result);
+    res.json({ status: 'success', success: true, ...result });
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Verifikasi OTP gagal.';
-    res.status(resolveErrorStatus(err, 400)).json({ message });
+    respondAuthError(res, 'authController.verifyOtp', err, 'Terjadi kesalahan server saat verifikasi OTP.');
   }
 }
 
 export async function forgotPassword(req: Request, res: Response): Promise<void> {
+  const rawPhone = req.body.no_whatsapp ?? req.body.phone ?? req.body.no_wa;
+  const { otp_code, new_password } = req.body;
+  if (!rawPhone || !otp_code || !new_password) {
+    res.status(400).json({
+      status: 'error',
+      success: false,
+      message: 'Nomor WhatsApp, kode OTP, dan kata sandi baru wajib diisi.',
+    });
+    return;
+  }
+
   try {
     await authService.resetPasswordWithOtp(
-      String(req.body.no_whatsapp),
-      String(req.body.otp_code),
-      String(req.body.new_password)
+      String(rawPhone),
+      String(otp_code),
+      String(new_password)
     );
-    res.json({ message: 'Password berhasil diubah. Silakan masuk dengan password baru.' });
+    res.json({
+      status: 'success',
+      success: true,
+      message: 'Password berhasil diubah. Silakan masuk dengan password baru.',
+    });
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Gagal mengubah password.';
-    res.status(resolveErrorStatus(err, 400)).json({ message });
+    respondAuthError(res, 'authController.forgotPassword', err, 'Terjadi kesalahan server saat mengubah password.');
   }
 }
 
 export async function issueManagerToken(req: Request, res: Response): Promise<void> {
   const adminKey = req.headers['x-admin-key'];
   if (adminKey !== env.ADMIN_SECRET) {
-    res.status(403).json({ message: 'Kunci admin tidak valid.' });
+    res.status(403).json({ status: 'error', message: 'Kunci admin tidak valid.' });
     return;
   }
 
@@ -160,10 +220,11 @@ export async function issueManagerToken(req: Request, res: Response): Promise<vo
     );
     res.json(result);
   } catch (err: any) {
+    console.error('[authController.issueManagerToken] Error:', err);
     const message = err instanceof Error ? err.message : 'Gagal menerbitkan token manajer.';
     const statusCode =
       err?.statusCode || (message.includes('403') || message.includes('maksimal 3') ? 403 : 500);
-    res.status(statusCode).json({ message });
+    res.status(statusCode).json({ status: 'error', message });
   }
 }
 
@@ -172,6 +233,7 @@ export async function updateFcmToken(req: AuthenticatedRequest, res: Response): 
     await authService.updateUserFcmToken(req.user!.id, req.body.fcm_token);
     res.json({ status: 'success', message: 'FCM token perangkat berhasil disinkronkan.' });
   } catch (err) {
+    console.error('[authController.updateFcmToken] Error:', err);
     const message = err instanceof Error ? err.message : 'Gagal menyimpan FCM token.';
     res.status(500).json({ status: 'error', message });
   }

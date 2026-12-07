@@ -176,12 +176,19 @@ export const authenticateManager = async (
 
     // Validasi pembatasan: hanya akun admin sah (maksimal 3 akun pertama) yang berhak akses
     if (payload.id && payload.id > 0) {
-      const authorized = await isAuthorizedAdmin(payload.id);
-      if (!authorized) {
-        res.status(403).json({
-          status: 'error',
-          message: 'Akses ditolak (403 Forbidden). Akun Anda tidak terdaftar dalam kuota admin sah yang berwenang (maksimal 3 akun).',
-        });
+      try {
+        const authorized = await isAuthorizedAdmin(payload.id);
+        if (!authorized) {
+          res.status(403).json({
+            status: 'error',
+            message: 'Akses ditolak (403 Forbidden). Akun Anda tidak terdaftar dalam kuota admin sah yang berwenang (maksimal 3 akun).',
+          });
+          return;
+        }
+      } catch (err) {
+        console.error('[authMiddleware.authenticateManager] Error memverifikasi kuota admin di database:', err);
+        const message = err instanceof Error ? err.message : 'Gagal memverifikasi akses admin.';
+        res.status(500).json({ status: 'error', message });
         return;
       }
     }

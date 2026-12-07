@@ -7,7 +7,7 @@ import path from 'path';
 import { env } from './config/env';
 import { initializeFirebase } from './config/firebase';
 import { httpLogger, logger } from './config/logger';
-import { bootstrapDatabaseSchema } from './config/schemaBootstrap';
+import { ensureSchemaReady } from './config/schemaBootstrap';
 import { errorHandler, notFoundHandler } from './middlewares/errorMiddleware';
 import apiRouter from './routes';
 
@@ -168,12 +168,19 @@ app.use(errorHandler);
 
 async function startServer() {
   try {
-    await bootstrapDatabaseSchema();
+    await ensureSchemaReady();
     logger.info('✅ Skema database MySQL berhasil diverifikasi/disinkronkan.');
   } catch (err) {
+    console.error('[startServer] Error inisialisasi MySQL:', {
+      host: env.DB_HOST,
+      port: env.DB_PORT,
+      database: env.DB_NAME,
+      user: env.DB_USER,
+      err: err instanceof Error ? err.message : err,
+    });
     logger.error(
       { err: err instanceof Error ? err.message : err },
-      '❌ Peringatan inisialisasi MySQL. Pastikan database puthu_lanang_db berjalan.'
+      '❌ Peringatan inisialisasi MySQL. Pastikan database MySQL berjalan dan env variable benar.'
     );
   }
 

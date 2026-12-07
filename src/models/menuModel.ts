@@ -1,5 +1,6 @@
 import { ResultSetHeader, RowDataPacket } from 'mysql2';
 import { db } from '../config/db';
+import { ensureSchemaReady } from '../config/schemaBootstrap';
 
 export interface MenuRow extends RowDataPacket {
   id: string;
@@ -22,8 +23,9 @@ export interface MenuRow extends RowDataPacket {
 }
 
 export async function getAllMenusFromDb(): Promise<MenuRow[]> {
+  await ensureSchemaReady();
   const [rows] = await db.query<MenuRow[]>('SELECT * FROM menu ORDER BY id ASC');
-  return rows;
+  return Array.isArray(rows) ? rows : [];
 }
 
 export async function getMenuById(menuId: string): Promise<MenuRow | null> {

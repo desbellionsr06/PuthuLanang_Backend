@@ -25,6 +25,7 @@ export async function estimateQueue(req: AuthenticatedRequest, res: Response): P
       ...prediction,
     });
   } catch (err) {
+    console.error('[aiController.estimateQueue] Error:', err);
     const message = err instanceof Error ? err.message : 'Gagal memproses estimasi antrean AI.';
     res.status(400).json({ status: 'error', message });
   }
@@ -40,6 +41,7 @@ export async function recommendMenu(req: AuthenticatedRequest, res: Response): P
     });
     res.json({ status: 'success', ...result });
   } catch (err) {
+    console.error('[aiController.recommendMenu] Error:', err);
     const message = err instanceof Error ? err.message : 'Gagal memproses rekomendasi AI.';
     res.status(400).json({ status: 'error', message });
   }
@@ -59,6 +61,7 @@ export async function getVerifiedLatest(req: AuthenticatedRequest, res: Response
       data,
     });
   } catch (err) {
+    console.error('[aiController.getVerifiedLatest] Error memuat insight AI tervalidasi:', err);
     const message = err instanceof Error ? err.message : 'Gagal memuat insight AI tervalidasi.';
     res.status(500).json({ status: 'error', message });
   }
@@ -69,6 +72,7 @@ export async function getAiStats(_req: AuthenticatedRequest, res: Response): Pro
     const data = await aiQueueService.getAiVerificationStats();
     res.json({ status: 'success', data });
   } catch (err) {
+    console.error('[aiController.getAiStats] Error mengambil statistik AI:', err);
     const message = err instanceof Error ? err.message : 'Gagal mengambil statistik AI.';
     res.status(500).json({ status: 'error', message });
   }
@@ -92,6 +96,7 @@ export async function getAiLogs(req: AuthenticatedRequest, res: Response): Promi
     const data = await aiQueueService.getAiLogs(status, featureType);
     res.json({ status: 'success', data });
   } catch (err) {
+    console.error('[aiController.getAiLogs] Error memuat log AI:', err);
     const message = err instanceof Error ? err.message : 'Gagal memuat log AI.';
     res.status(500).json({ status: 'error', message });
   }
@@ -116,6 +121,7 @@ export async function verifyAiLog(req: AuthenticatedRequest, res: Response): Pro
       message: `Hasil AI #${logId} berhasil di-${req.body.verification_status}.`,
     });
   } catch (err) {
+    console.error('[aiController.verifyAiLog] Error:', err);
     const message = err instanceof Error ? err.message : 'Gagal memverifikasi hasil AI.';
     const code = message.includes('tidak ditemukan') ? 404 : 500;
     res.status(code).json({ status: 'error', message });

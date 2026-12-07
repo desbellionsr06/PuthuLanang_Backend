@@ -1,5 +1,6 @@
 import { ResultSetHeader, RowDataPacket } from 'mysql2';
 import { db } from '../config/db';
+import { ensureSchemaReady } from '../config/schemaBootstrap';
 
 export interface OrderRow extends RowDataPacket {
   id: number | string;
@@ -206,24 +207,25 @@ export async function markOrderCompleteInDb(orderId: number, userId: number): Pr
 }
 
 export async function getAdminOrdersFromDb(status?: string): Promise<OrderRow[]> {
+  await ensureSchemaReady();
   let query = `
     SELECT
       CONCAT('ORD-', o.id) AS id,
       CONCAT('ORD-', o.id) AS order_id,
       o.id AS raw_id,
       o.user_id,
-      o.name,
-      o.name AS customer_name,
-      o.phone,
-      o.phone AS customer_phone,
+      COALESCE(NULLIF(o.name, ''), u.nama, 'Pelanggan') AS name,
+      COALESCE(NULLIF(o.name, ''), u.nama, 'Pelanggan') AS customer_name,
+      COALESCE(NULLIF(o.phone, ''), u.no_whatsapp, '') AS phone,
+      COALESCE(NULLIF(o.phone, ''), u.no_whatsapp, '') AS customer_phone,
       o.pickup_time,
       DATE_FORMAT(o.pickup_date, '%Y-%m-%d') AS pickup_date,
-      o.total,
+      COALESCE(o.total, 0) AS total,
       COALESCE(o.payment_method, 'cash') AS payment_method,
       COALESCE(o.payment_status, 'pending') AS payment_status,
       o.snap_token,
       o.snap_redirect_url,
-      o.status,
+      COALESCE(o.status, 'Baru') AS status,
       o.antrean,
       o.summary_items,
       o.notes,
@@ -231,8 +233,9 @@ export async function getAdminOrdersFromDb(status?: string): Promise<OrderRow[]>
       DATE_FORMAT(o.estimated_ready_at, '%Y-%m-%d %H:%i:%s') AS estimated_ready_at,
       o.created_at
     FROM orders o
+    LEFT JOIN users u ON o.user_id = u.id
   `;
-  const params: any[] = [];
+  const params: unknown[] = [];
   if (status && status !== 'Semua') {
     query += ' WHERE o.status = ?';
     params.push(status);
@@ -240,7 +243,7 @@ export async function getAdminOrdersFromDb(status?: string): Promise<OrderRow[]>
   query += ' ORDER BY o.created_at DESC, o.id DESC';
 
   const [rows] = await db.query<OrderRow[]>(query, params);
-  return rows;
+  return Array.isArray(rows) ? rows : [];
 }
 
 export async function updateAdminOrderStatusInDb(
@@ -273,6 +276,7 @@ export async function updateAdminOrderStatusInDb(
 }
 
 export async function getAdminStatsFromDb() {
+  await ensureSchemaReady();
   const [[ordersRow], [newOrdersRow], [menuRow], [customersRow]] = await Promise.all([
     db.query<RowDataPacket[]>('SELECT COUNT(*) AS n FROM orders'),
     db.query<RowDataPacket[]>(
@@ -291,6 +295,7 @@ export async function getAdminStatsFromDb() {
 }
 
 export async function countActiveOrdersInDb(): Promise<number> {
+  await ensureSchemaReady();
   const [rows] = await db.query<RowDataPacket[]>(
     "SELECT COUNT(*) AS active_orders FROM orders WHERE status IN ('Baru', 'Diproses', 'Sedang Dikukus')"
   );
@@ -298,11 +303,12 @@ export async function countActiveOrdersInDb(): Promise<number> {
 }
 
 export async function getSalesChartFromDb(rawDays?: number) {
+  await ensureSchemaReady();
   const parsedDays = typeof rawDays === 'number' && Number.isFinite(rawDays) ? Math.trunc(rawDays) : 7;
   const days = Math.min(Math.max(parsedDays || 7, 1), 90);
 
   // Kompatibel 100% dengan MySQL 8 ONLY_FULL_GROUP_BY:
-  // Semua ekspresi non-agregasi di SELECT identik dengan GROUP BY.
+  // Semua ekspresi non-agregasi di SELECT identik dengan GROUP BY & ORDER BY.
   const [rows] = await db.query<RowDataPacket[]>(
     `SELECT
        DATE_FORMAT(created_at, '%Y-%m-%d') AS day,
@@ -311,7 +317,7 @@ export async function getSalesChartFromDb(rawDays?: number) {
      FROM orders
      WHERE created_at >= DATE_SUB(CURDATE(), INTERVAL ? DAY)
      GROUP BY DATE_FORMAT(created_at, '%Y-%m-%d')
-     ORDER BY day ASC`,
+     ORDER BY DATE_FORMAT(created_at, '%Y-%m-%d') ASC`,
     [days - 1]
   );
 

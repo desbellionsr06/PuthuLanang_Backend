@@ -5,12 +5,17 @@ import { signJwtToken } from '../middlewares/authMiddleware';
 import * as userModel from '../models/userModel';
 import { JwtUserPayload, UserRole } from '../types';
 import { hashPassword, verifyPassword } from '../utils/password';
+import { isValidPhoneNumber, normalizePhoneNumber } from '../utils/phone';
 import { normalizeUserRole } from '../utils/role';
 import { sendWhatsAppMessage } from './whatsapp.service';
 
 export async function loginCustomer(noWhatsapp: string, password: string) {
-  const cleanPhone = noWhatsapp.trim();
-  const user = await userModel.findUserByPhone(cleanPhone);
+  const normalizedPhone = normalizePhoneNumber(noWhatsapp);
+  if (!normalizedPhone) {
+    throw new AppError('Nomor WhatsApp wajib diisi.', 400);
+  }
+
+  const user = await userModel.findUserByPhone(normalizedPhone);
 
   const check = user ? verifyPassword(password, user.password) : { valid: false, needsRehash: false };
   if (!user || !check.valid) {
@@ -142,13 +147,20 @@ export async function changeCurrentUserPassword(
 
 export async function registerCustomer(nama: string, noWhatsapp: string, password: string) {
   const cleanName = nama.trim();
-  const cleanPhone = noWhatsapp.trim();
+  const normalizedPhone = normalizePhoneNumber(noWhatsapp);
+
+  if (!isValidPhoneNumber(normalizedPhone)) {
+    throw new AppError(
+      'Format nomor WhatsApp tidak valid. Gunakan format 08... atau 628... (9-15 digit).',
+      400
+    );
+  }
 
   if (password.length < 6) {
     throw new AppError('Password minimal 6 karakter.', 400);
   }
 
-  const existing = await userModel.findUserByPhone(cleanPhone);
+  const existing = await userModel.findUserByPhone(normalizedPhone);
   if (existing) {
     throw new AppError('Nomor WhatsApp sudah terdaftar. Silakan masuk.', 409);
   }
@@ -157,7 +169,7 @@ export async function registerCustomer(nama: string, noWhatsapp: string, passwor
   const newUserId = await userModel.createUser({
     role_id: 1,
     nama: cleanName,
-    no_whatsapp: cleanPhone,
+    no_whatsapp: normalizedPhone,
     password: hashedPassword,
     is_verified: 1,
   });
@@ -165,36 +177,43 @@ export async function registerCustomer(nama: string, noWhatsapp: string, passwor
   const payload: JwtUserPayload = {
     id: newUserId,
     nama: cleanName,
-    no_whatsapp: cleanPhone,
+    no_whatsapp: normalizedPhone,
     role: 'customer',
   };
 
   return {
     id: payload.id,
     nama: cleanName,
-    no_whatsapp: cleanPhone,
+    no_whatsapp: normalizedPhone,
     role: 'customer' as UserRole,
-    token: `server-token-${cleanPhone}`,
+    token: `server-token-${normalizedPhone}`,
     jwt_token: signJwtToken(payload),
   };
 }
 
 export async function sendOtpCode(noWhatsapp: string, type?: string) {
-  const cleanPhone = noWhatsapp.trim();
-  const existing = await userModel.findUserByPhone(cleanPhone);
+  const normalizedPhone = normalizePhoneNumber(noWhatsapp);
+  if (!isValidPhoneNumber(normalizedPhone)) {
+    throw new AppError(
+      'Format nomor WhatsApp tidak valid. Gunakan format 08... atau 628... (9-15 digit).',
+      400
+    );
+  }
+
+  const existing = await userModel.findUserByPhone(normalizedPhone);
   const isExist = !!existing;
 
   if (type === 'register' && isExist) {
-    throw new Error('Nomor WhatsApp sudah terdaftar. Silakan masuk.');
+    throw new AppError('Nomor WhatsApp sudah terdaftar. Silakan masuk.', 409);
   }
   if (type === 'forgot' && !isExist) {
-    throw new Error('Akun belum terdaftar. Silakan daftar terlebih dahulu.');
+    throw new AppError('Akun belum terdaftar. Silakan daftar terlebih dahulu.', 404);
   }
 
   const otpCode = Math.floor(1000 + Math.random() * 9000).toString();
   const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
 
-  await userModel.createOtpCode(cleanPhone, otpCode, expiresAt);
+  await userModel.createOtpCode(normalizedPhone, otpCode, expiresAt);
 
   const templatePesan =
     `🔒 *KODE OTP PUTHU LANANG MALANG*\n\n` +
@@ -204,16 +223,20 @@ export async function sendOtpCode(noWhatsapp: string, type?: string) {
     `_Puthu Lanang Malang — Cita Rasa Pusaka Sejak 1935_`;
 
   try {
-    await sendWhatsAppMessage(cleanPhone, templatePesan);
+    await sendWhatsAppMessage(normalizedPhone, templatePesan);
     return {
       success: true,
       message: 'Kode OTP berhasil dikirim ke nomor WhatsApp Anda.',
     };
   } catch (error) {
     logger.error(
-      { err: error instanceof Error ? error.message : error, noWhatsapp: cleanPhone },
+      { err: error instanceof Error ? error.message : error, noWhatsapp: normalizedPhone },
       'Gagal mengirim OTP WhatsApp via Fonnte'
     );
+    console.error('[authService.sendOtpCode] Gagal mengirim OTP via Fonnte:', {
+      noWhatsapp: normalizedPhone,
+      error: error instanceof Error ? error.message : error,
+    });
 
     if (env.DEV_MODE) {
       return {
@@ -222,8 +245,9 @@ export async function sendOtpCode(noWhatsapp: string, type?: string) {
       };
     }
 
-    throw new Error(
-      'Gagal mengirim pesan OTP ke nomor WhatsApp. Pastikan nomor aktif atau coba lagi beberapa saat.'
+    throw new AppError(
+      'Gagal mengirim pesan OTP ke nomor WhatsApp. Pastikan nomor aktif atau coba lagi beberapa saat.',
+      502
     );
   }
 }
@@ -235,8 +259,8 @@ export async function verifyOtpCode(params: {
   password?: string;
   is_register?: boolean;
 }) {
-  const cleanPhone = params.no_whatsapp.trim();
-  const validOtp = await userModel.findValidOtp(cleanPhone, params.otp_code.trim());
+  const normalizedPhone = normalizePhoneNumber(params.no_whatsapp);
+  const validOtp = await userModel.findValidOtp(normalizedPhone, params.otp_code.trim());
   if (!validOtp) {
     throw new AppError('Kode OTP salah atau sudah kedaluwarsa.', 400);
   }
@@ -253,8 +277,8 @@ export async function verifyOtpCode(params: {
     throw new AppError('Password minimal 6 karakter wajib diisi untuk registrasi.', 400);
   }
 
-  const registered = await registerCustomer(cleanName, cleanPhone, params.password);
-  await userModel.deleteOtpByPhone(cleanPhone);
+  const registered = await registerCustomer(cleanName, normalizedPhone, params.password);
+  await userModel.deleteOtpByPhone(normalizedPhone);
 
   return {
     message: 'Registrasi & Verifikasi Berhasil!',
@@ -267,23 +291,23 @@ export async function resetPasswordWithOtp(
   otpCode: string,
   newPassword: string
 ) {
-  const cleanPhone = noWhatsapp.trim();
+  const normalizedPhone = normalizePhoneNumber(noWhatsapp);
   if (newPassword.length < 6) {
     throw new AppError('Password baru minimal 6 karakter.', 400);
   }
 
-  const validOtp = await userModel.findValidOtp(cleanPhone, otpCode.trim());
+  const validOtp = await userModel.findValidOtp(normalizedPhone, otpCode.trim());
   if (!validOtp) {
     throw new AppError('Kode OTP salah atau sudah kedaluwarsa.', 400);
   }
 
   const hashedPassword = hashPassword(newPassword);
-  const updated = await userModel.updateUserPassword(cleanPhone, hashedPassword);
+  const updated = await userModel.updateUserPassword(normalizedPhone, hashedPassword);
   if (!updated) {
     throw new AppError('Akun tidak ditemukan.', 404);
   }
 
-  await userModel.deleteOtpByPhone(cleanPhone);
+  await userModel.deleteOtpByPhone(normalizedPhone);
 }
 
 /**

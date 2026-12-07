@@ -6,35 +6,63 @@ import * as authController from '../controllers/authController';
 
 const router = Router();
 
-const LoginSchema = z.object({
-  no_whatsapp: z.string().trim().min(3, 'Nomor WhatsApp wajib diisi.').max(100),
-  password: z.string().min(1, 'Password wajib diisi.').max(128),
-});
+function extractPhoneBody(raw: unknown): unknown {
+  if (!raw || typeof raw !== 'object') return raw;
+  const obj = raw as Record<string, unknown>;
+  const noWhatsapp = obj.no_whatsapp ?? obj.phone ?? obj.no_wa ?? obj.whatsapp;
+  return {
+    ...obj,
+    no_whatsapp:
+      typeof noWhatsapp === 'string' || typeof noWhatsapp === 'number'
+        ? String(noWhatsapp).trim()
+        : noWhatsapp,
+  };
+}
 
-const RegisterSchema = z.object({
-  nama: z.string().trim().min(2, 'Nama minimal 2 karakter.').max(100),
-  no_whatsapp: z.string().trim().min(6, 'Nomor WhatsApp minimal 6 karakter.').max(30),
-  password: z.string().min(6, 'Password minimal 6 karakter.').max(128),
-});
+const LoginSchema = z.preprocess(
+  extractPhoneBody,
+  z.object({
+    no_whatsapp: z.string().trim().min(3, 'Nomor WhatsApp wajib diisi.').max(100),
+    password: z.string().min(1, 'Password wajib diisi.').max(128),
+  })
+);
 
-const SendOtpSchema = z.object({
-  no_whatsapp: z.string().trim().min(6, 'Nomor WhatsApp wajib diisi.').max(30),
-  type: z.enum(['register', 'forgot']).optional(),
-});
+const RegisterSchema = z.preprocess(
+  extractPhoneBody,
+  z.object({
+    nama: z.string().trim().min(2, 'Nama minimal 2 karakter.').max(100),
+    no_whatsapp: z.string().trim().min(6, 'Nomor WhatsApp minimal 6 karakter.').max(30),
+    password: z.string().min(6, 'Password minimal 6 karakter.').max(128),
+  })
+);
 
-const VerifyOtpSchema = z.object({
-  no_whatsapp: z.string().trim().min(6, 'Nomor WhatsApp wajib diisi.').max(30),
-  otp_code: z.string().trim().min(4, 'Kode OTP wajib diisi.').max(10),
-  nama: z.string().trim().max(100).optional(),
-  password: z.string().max(128).optional(),
-  is_register: z.boolean().optional(),
-});
+const SendOtpSchema = z.preprocess(
+  extractPhoneBody,
+  z.object({
+    no_whatsapp: z.string().trim().min(6, 'Nomor WhatsApp wajib diisi.').max(30),
+    type: z.enum(['register', 'forgot', 'login']).optional(),
+  })
+);
 
-const ForgotPasswordSchema = z.object({
-  no_whatsapp: z.string().trim().min(6, 'Nomor WhatsApp wajib diisi.').max(30),
-  otp_code: z.string().trim().min(4, 'Kode OTP wajib diisi.').max(10),
-  new_password: z.string().min(6, 'Password baru minimal 6 karakter.').max(128),
-});
+const VerifyOtpSchema = z.preprocess(
+  extractPhoneBody,
+  z.object({
+    no_whatsapp: z.string().trim().min(6, 'Nomor WhatsApp wajib diisi.').max(30),
+    otp_code: z.string().trim().min(4, 'Kode OTP wajib diisi.').max(10),
+    nama: z.string().trim().max(100).optional(),
+    password: z.string().max(128).optional(),
+    is_register: z.boolean().optional(),
+  })
+);
+
+const ForgotPasswordSchema = z.preprocess(
+  extractPhoneBody,
+  z.object({
+    no_whatsapp: z.string().trim().min(6, 'Nomor WhatsApp wajib diisi.').max(30),
+    otp_code: z.string().trim().min(4, 'Kode OTP wajib diisi.').max(10),
+    new_password: z.string().min(6, 'Password baru minimal 6 karakter.').max(128),
+  })
+);
 
 const UpdateProfileSchema = z.object({
   nama: z.string().trim().min(2, 'Nama lengkap minimal 2 karakter.').max(100),
