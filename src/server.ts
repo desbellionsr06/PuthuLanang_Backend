@@ -4,7 +4,8 @@ import rateLimit from 'express-rate-limit';
 import fs from 'fs';
 import helmet from 'helmet';
 import path from 'path';
-import { env } from './config/env';
+import { checkDbHealth } from './config/db';
+import { dbEnvMeta, env } from './config/env';
 import { initializeFirebase } from './config/firebase';
 import { httpLogger, logger } from './config/logger';
 import { ensureSchemaReady } from './config/schemaBootstrap';
@@ -152,6 +153,37 @@ app.get('/', (_req: Request, res: Response) => {
       'GET   /api/admin/users',
       'GET   /api/admin/users/:id/orders',
     ],
+  });
+});
+
+// Healthcheck Database (tanpa membocorkan kredensial/hostname sensitif)
+app.get('/api/health', async (_req: Request, res: Response) => {
+  const dbHealth = await checkDbHealth();
+  res.status(dbHealth.connected ? 200 : 503).json({
+    status: dbHealth.connected ? 'ok' : 'degraded',
+    db: {
+      connected: dbHealth.connected,
+      hostType: dbEnvMeta.hostType,
+      port: env.DB_PORT,
+      ssl: env.DB_SSL,
+      envSources: {
+        DB_HOST: dbEnvMeta.hasDbHost,
+        DB_PORT: dbEnvMeta.hasDbPort,
+        MYSQLHOST: dbEnvMeta.hasMysqlHost,
+        MYSQLPORT: dbEnvMeta.hasMysqlPort,
+        MYSQL_URL: dbEnvMeta.hasMysqlUrl,
+        MYSQL_PRIVATE_URL: dbEnvMeta.hasMysqlPrivateUrl,
+        MYSQL_PUBLIC_URL: dbEnvMeta.hasMysqlPublicUrl,
+        DATABASE_URL: dbEnvMeta.hasDatabaseUrl,
+      },
+      ...(dbHealth.connected
+        ? {}
+        : {
+            code: dbHealth.code || 'UNKNOWN',
+            errno: dbHealth.errno,
+            message: dbHealth.message,
+          }),
+    },
   });
 });
 

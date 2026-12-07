@@ -2,6 +2,7 @@ import { Request, Response } from 'express';
 import fs from 'fs';
 import multer from 'multer';
 import path from 'path';
+import { isTransientDbConnectionError } from '../config/db';
 import { env } from '../config/env';
 import { AppError } from '../errors/AppError';
 import * as menuService from '../services/menuService';
@@ -106,6 +107,11 @@ export async function getAllMenu(_req: Request, res: Response): Promise<void> {
     res.json(Array.isArray(results) ? results : []);
   } catch (err) {
     console.error('[menuController.getAllMenu] Error mengambil daftar menu:', err);
+    if (isTransientDbConnectionError(err)) {
+      const message = 'Koneksi ke database sedang terganggu. Silakan coba lagi beberapa saat.';
+      res.status(503).json({ status: 'error', error: message, message });
+      return;
+    }
     const message = err instanceof Error ? err.message : 'Gagal mengambil daftar menu.';
     res.status(500).json({ status: 'error', error: message, message });
   }
@@ -117,6 +123,11 @@ export async function getAdminMenu(_req: Request, res: Response): Promise<void> 
     res.json({ data: Array.isArray(results) ? results : [] });
   } catch (err) {
     console.error('[menuController.getAdminMenu] Error mengambil daftar menu admin:', err);
+    if (isTransientDbConnectionError(err)) {
+      const message = 'Koneksi ke database sedang terganggu. Silakan coba lagi beberapa saat.';
+      res.status(503).json({ status: 'error', error: message, message });
+      return;
+    }
     const message = err instanceof Error ? err.message : 'Gagal mengambil daftar menu.';
     res.status(500).json({ status: 'error', error: message, message });
   }

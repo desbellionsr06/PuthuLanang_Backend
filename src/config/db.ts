@@ -58,7 +58,27 @@ const pool: Pool = mysql.createPool(poolConfig);
   });
 });
 
-// Bungkus pool.query dengan 1x auto-retry khusus saat koneksi idle terputus sementara
+// Bungkus pool.getConnection & pool.query dengan 1x auto-retry khusus saat koneksi idle terputus sementara
+const originalGetConnection = pool.getConnection.bind(pool) as Pool['getConnection'];
+pool.getConnection = (async () => {
+  try {
+    return await originalGetConnection();
+  } catch (err) {
+    if (isTransientDbConnectionError(err)) {
+      console.warn('[DB RETRY] Gagal mengambil koneksi MySQL sementara, mencoba ulang 1x...', {
+        host: env.DB_HOST,
+        port: env.DB_PORT,
+        database: env.DB_NAME,
+        ssl: env.DB_SSL,
+        code: (err as { code?: string })?.code,
+        message: err instanceof Error ? err.message : String(err),
+      });
+      return await originalGetConnection();
+    }
+    throw err;
+  }
+}) as Pool['getConnection'];
+
 const originalQuery = pool.query.bind(pool) as Pool['query'];
 pool.query = (async (...args: Parameters<Pool['query']>) => {
   try {
@@ -69,6 +89,7 @@ pool.query = (async (...args: Parameters<Pool['query']>) => {
         host: env.DB_HOST,
         port: env.DB_PORT,
         database: env.DB_NAME,
+        ssl: env.DB_SSL,
         code: (err as { code?: string })?.code,
         message: err instanceof Error ? err.message : String(err),
       });
@@ -77,5 +98,25 @@ pool.query = (async (...args: Parameters<Pool['query']>) => {
     throw err;
   }
 }) as Pool['query'];
+
+export async function checkDbHealth(): Promise<{
+  connected: boolean;
+  code?: string;
+  errno?: number;
+  message?: string;
+}> {
+  try {
+    await pool.query('SELECT 1 AS ok');
+    return { connected: true };
+  } catch (err) {
+    const dbErr = err as { code?: string; errno?: number; message?: string };
+    return {
+      connected: false,
+      code: dbErr?.code,
+      errno: dbErr?.errno,
+      message: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
 
 export const db = pool;

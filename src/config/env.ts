@@ -15,24 +15,47 @@ function getEnv(key: string, devFallback?: string): string {
   throw new Error(`Environment variable "${key}" wajib dikonfigurasi di file .env`);
 }
 
+function firstNonEmpty(...values: Array<string | undefined>): string | undefined {
+  for (const value of values) {
+    if (typeof value === 'string' && value.trim() !== '') {
+      return value.trim();
+    }
+  }
+  return undefined;
+}
+
 function parseMysqlUrl(rawUrl?: string): {
   host?: string;
   port?: number;
   user?: string;
   password?: string;
   database?: string;
+  ssl?: boolean;
 } {
   if (!rawUrl || !rawUrl.trim().startsWith('mysql')) {
     return {};
   }
   try {
     const parsed = new URL(rawUrl.trim());
+    const sslParam = (
+      parsed.searchParams.get('ssl') ||
+      parsed.searchParams.get('ssl-mode') ||
+      parsed.searchParams.get('sslmode') ||
+      ''
+    ).toLowerCase();
+    const sslFromUrl =
+      sslParam === 'true' ||
+      sslParam === '1' ||
+      sslParam === 'required' ||
+      sslParam === 'verify_ca' ||
+      sslParam === 'verify_identity';
     return {
       host: parsed.hostname || undefined,
       port: parsed.port ? Number(parsed.port) : undefined,
       user: parsed.username ? decodeURIComponent(parsed.username) : undefined,
       password: parsed.password ? decodeURIComponent(parsed.password) : undefined,
       database: parsed.pathname ? parsed.pathname.replace(/^\/+/, '') || undefined : undefined,
+      ssl: sslFromUrl || undefined,
     };
   } catch (err) {
     console.error('[env] Gagal mem-parsing MYSQL_URL / DATABASE_URL:', err);
@@ -40,7 +63,56 @@ function parseMysqlUrl(rawUrl?: string): {
   }
 }
 
-const urlDb = parseMysqlUrl(process.env.MYSQL_URL || process.env.DATABASE_URL);
+const rawMysqlUrl = firstNonEmpty(
+  process.env.MYSQL_URL,
+  process.env.MYSQL_PRIVATE_URL,
+  process.env.DATABASE_URL,
+  process.env.MYSQL_PUBLIC_URL
+);
+const urlDb = parseMysqlUrl(rawMysqlUrl);
+
+const resolvedDbHost =
+  firstNonEmpty(process.env.DB_HOST, process.env.MYSQLHOST, urlDb.host) || 'localhost';
+const resolvedDbPort =
+  Number(firstNonEmpty(process.env.DB_PORT, process.env.MYSQLPORT) || urlDb.port) || 3306;
+const resolvedDbUser =
+  firstNonEmpty(process.env.DB_USER, process.env.MYSQLUSER, urlDb.user) || 'root';
+const resolvedDbPass =
+  firstNonEmpty(process.env.DB_PASS, process.env.MYSQLPASSWORD, urlDb.password) ?? '';
+const resolvedDbName =
+  firstNonEmpty(process.env.DB_NAME, process.env.MYSQLDATABASE, urlDb.database) ||
+  'puthu_lanang_db';
+
+const autoTlsHost =
+  resolvedDbHost.endsWith('.tidbcloud.com') ||
+  resolvedDbHost.endsWith('.aivencloud.com') ||
+  resolvedDbHost.endsWith('.psdb.cloud') ||
+  resolvedDbHost.endsWith('.ondigitalocean.com') ||
+  resolvedDbHost.endsWith('.database.azure.com');
+
+const resolvedDbSsl =
+  process.env.DB_SSL !== undefined
+    ? process.env.DB_SSL.trim().toLowerCase() === 'true'
+    : Boolean(urlDb.ssl || autoTlsHost);
+
+export const dbEnvMeta = {
+  hasDbHost: Boolean(process.env.DB_HOST?.trim()),
+  hasDbPort: Boolean(process.env.DB_PORT?.trim()),
+  hasMysqlHost: Boolean(process.env.MYSQLHOST?.trim()),
+  hasMysqlPort: Boolean(process.env.MYSQLPORT?.trim()),
+  hasMysqlUrl: Boolean(process.env.MYSQL_URL?.trim()),
+  hasMysqlPrivateUrl: Boolean(process.env.MYSQL_PRIVATE_URL?.trim()),
+  hasMysqlPublicUrl: Boolean(process.env.MYSQL_PUBLIC_URL?.trim()),
+  hasDatabaseUrl: Boolean(process.env.DATABASE_URL?.trim()),
+  hostType:
+    resolvedDbHost === 'localhost' || resolvedDbHost === '127.0.0.1'
+      ? 'localhost'
+      : resolvedDbHost.endsWith('.railway.internal')
+        ? 'railway-internal'
+        : resolvedDbHost.endsWith('.proxy.rlwy.net')
+          ? 'railway-proxy'
+          : 'external',
+};
 
 export const env = {
   PORT: Number(process.env.PORT) || 5000,
@@ -48,12 +120,12 @@ export const env = {
   DEV_MODE: process.env.DEV_MODE !== 'false',
   BYPASS_OPERATING_HOURS: process.env.BYPASS_OPERATING_HOURS === 'true',
   // Prioritaskan DB_* eksplisit, lalu fallback otomatis ke variabel native Railway (MYSQL* / MYSQL_URL)
-  DB_HOST: process.env.DB_HOST || process.env.MYSQLHOST || urlDb.host || 'localhost',
-  DB_PORT: Number(process.env.DB_PORT || process.env.MYSQLPORT || urlDb.port) || 3306,
-  DB_USER: process.env.DB_USER || process.env.MYSQLUSER || urlDb.user || 'root',
-  DB_PASS: process.env.DB_PASS ?? process.env.MYSQLPASSWORD ?? urlDb.password ?? '',
-  DB_NAME: process.env.DB_NAME || process.env.MYSQLDATABASE || urlDb.database || 'puthu_lanang_db',
-  DB_SSL: process.env.DB_SSL === 'true',
+  DB_HOST: resolvedDbHost,
+  DB_PORT: resolvedDbPort,
+  DB_USER: resolvedDbUser,
+  DB_PASS: resolvedDbPass,
+  DB_NAME: resolvedDbName,
+  DB_SSL: resolvedDbSsl,
   JWT_SECRET: getEnv('JWT_SECRET', 'puthu-lanang-jwt-secret-2026'),
   JWT_EXPIRES: process.env.JWT_EXPIRES || '30d',
   ADMIN_SECRET: getEnv('ADMIN_SECRET', 'puthu-admin-2026'),
