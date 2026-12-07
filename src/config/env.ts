@@ -117,7 +117,10 @@ export const dbEnvMeta = {
 export const env = {
   PORT: Number(process.env.PORT) || 5000,
   NODE_ENV: process.env.NODE_ENV || 'development',
-  DEV_MODE: process.env.DEV_MODE !== 'false',
+  // Di production default false kecuali eksplisit DEV_MODE=true; di development default true kecuali DEV_MODE=false
+  DEV_MODE: isProduction
+    ? process.env.DEV_MODE === 'true'
+    : process.env.DEV_MODE !== 'false',
   BYPASS_OPERATING_HOURS: process.env.BYPASS_OPERATING_HOURS === 'true',
   // Prioritaskan DB_* eksplisit, lalu fallback otomatis ke variabel native Railway (MYSQL* / MYSQL_URL)
   DB_HOST: resolvedDbHost,
@@ -132,7 +135,8 @@ export const env = {
   GEMINI_API_KEY: process.env.GEMINI_API_KEY || '',
   GOOGLE_APPLICATION_CREDENTIALS: process.env.GOOGLE_APPLICATION_CREDENTIALS || '',
   FCM_SERVER_KEY: process.env.FCM_SERVER_KEY || '',
-  FONNTE_TOKEN: process.env.FONNTE_TOKEN || '',
+  FONNTE_TOKEN: (process.env.FONNTE_TOKEN || '').trim(),
+  FONNTE_TIMEOUT_MS: Math.min(Math.max(Number(process.env.FONNTE_TIMEOUT_MS) || 8000, 3000), 15000),
   MIDTRANS_SERVER_KEY: process.env.MIDTRANS_SERVER_KEY || '',
   MOBILE_APP_URL: process.env.MOBILE_APP_URL || 'https://puthu-lanang-mobile.vercel.app',
   BACKEND_URL: process.env.BACKEND_URL || 'https://puthulanangbackend-production.up.railway.app',

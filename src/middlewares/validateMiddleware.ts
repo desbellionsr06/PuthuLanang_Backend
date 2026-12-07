@@ -16,6 +16,7 @@ export const validateBody = <T>(schema: ZodSchema<T>) => {
       res.status(400).json({
         status: 'error',
         success: false,
+        code: 'VALIDATION_ERROR',
         message: summary || 'Validasi data request gagal.',
         errors,
       });

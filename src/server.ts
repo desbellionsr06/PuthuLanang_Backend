@@ -156,11 +156,18 @@ app.get('/', (_req: Request, res: Response) => {
   });
 });
 
-// Healthcheck Database (tanpa membocorkan kredensial/hostname sensitif)
+// Healthcheck Database & OTP Gateway (tanpa membocorkan kredensial/hostname sensitif)
 app.get('/api/health', async (_req: Request, res: Response) => {
   const dbHealth = await checkDbHealth();
   res.status(dbHealth.connected ? 200 : 503).json({
     status: dbHealth.connected ? 'ok' : 'degraded',
+    nodeEnv: env.NODE_ENV,
+    devMode: env.DEV_MODE,
+    otpGateway: {
+      provider: 'fonnte',
+      configured: Boolean(env.FONNTE_TOKEN && env.FONNTE_TOKEN !== 'isi_token_fonnte_anda'),
+      timeoutMs: env.FONNTE_TIMEOUT_MS,
+    },
     db: {
       connected: dbHealth.connected,
       hostType: dbEnvMeta.hostType,

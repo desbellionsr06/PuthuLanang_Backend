@@ -2,6 +2,7 @@
 import axios from 'axios';
 import { env } from '../config/env';
 import { logger } from '../config/logger';
+import { AppError } from '../errors/AppError';
 import { toFonntePhone } from '../utils/phone';
 
 export interface FonnteSendResponse {
@@ -11,6 +12,21 @@ export interface FonnteSendResponse {
   message?: string;
   reason?: string;
   process?: string;
+}
+
+function isTimeoutError(error: any): boolean {
+  const code = String(error?.code || '').toUpperCase();
+  const name = String(error?.name || '');
+  const msg = String(error?.message || '').toLowerCase();
+  return (
+    code === 'ECONNABORTED' ||
+    code === 'ETIMEDOUT' ||
+    code === 'ERR_CANCELED' ||
+    name === 'AbortError' ||
+    name === 'CanceledError' ||
+    msg.includes('timeout') ||
+    msg.includes('aborted')
+  );
 }
 
 /**
@@ -30,7 +46,7 @@ export const sendWhatsAppMessage = async (
   // Normalisasi target ke format digit internasional `628...` agar diterima konsisten oleh Fonnte
   const cleanPhone = toFonntePhone(targetNumber);
   if (!cleanPhone || cleanPhone.length < 10) {
-    throw new Error('Nomor WhatsApp tujuan tidak valid.');
+    throw new AppError('Nomor WhatsApp tujuan tidak valid.', 400, true, 'INVALID_PHONE');
   }
 
   // Jika token belum diset dan sedang di mode development, catat log aman tanpa crash
@@ -45,15 +61,30 @@ export const sendWhatsAppMessage = async (
         message: 'Mode simulasi development aktif (token Fonnte belum diatur).',
       };
     }
-    throw new Error('Konfigurasi FONNTE_TOKEN belum diatur di server backend.');
+    console.error('[whatsapp.service.sendWhatsAppMessage] FONNTE_TOKEN belum dikonfigurasi di environment server.', {
+      target: cleanPhone,
+      nodeEnv: env.NODE_ENV,
+      devMode: env.DEV_MODE,
+    });
+    throw new AppError(
+      'Layanan pengiriman OTP WhatsApp belum dikonfigurasi di server.',
+      503,
+      true,
+      'OTP_SERVICE_UNCONFIGURED'
+    );
   }
+
+  const startedAt = Date.now();
+  const timeoutMs = env.FONNTE_TIMEOUT_MS;
+  const controller = new AbortController();
+  const abortTimer = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
     const response = await axios.post<FonnteSendResponse>(
       'https://api.fonnte.com/send',
       {
         target: cleanPhone,
-        message: message,
+        message,
         countryCode: '62',
       },
       {
@@ -61,30 +92,57 @@ export const sendWhatsAppMessage = async (
           Authorization: token,
           'Content-Type': 'application/json',
         },
-        timeout: 10000,
+        timeout: timeoutMs,
+        signal: controller.signal,
       }
     );
 
     // Fonnte bisa mengembalikan HTTP 200 tetapi status: false di JSON body
     if (response.data && response.data.status === false) {
       const reason = response.data.reason || response.data.message || 'Ditolak oleh gateway Fonnte';
+      console.error('[whatsapp.service.sendWhatsAppMessage] Fonnte menolak pengiriman:', {
+        target: cleanPhone,
+        httpStatus: response.status,
+        durationMs: Date.now() - startedAt,
+        reason,
+        data: response.data,
+      });
       logger.error({ target: cleanPhone, reason }, 'Gagal mengirim pesan via Fonnte.');
-      throw new Error(`Pengiriman WhatsApp gagal: ${reason}`);
+      throw new AppError(
+        `Pengiriman kode OTP WhatsApp ditolak layanan gateway (${reason}).`,
+        502,
+        true,
+        'OTP_GATEWAY_REJECTED'
+      );
     }
 
-    logger.info({ target: cleanPhone }, 'Pesan WhatsApp berhasil dikirim via Fonnte.');
+    logger.info(
+      { target: cleanPhone, durationMs: Date.now() - startedAt },
+      'Pesan WhatsApp berhasil dikirim via Fonnte.'
+    );
     return response.data;
   } catch (error: any) {
+    if (error instanceof AppError) {
+      throw error;
+    }
+
+    const durationMs = Date.now() - startedAt;
+    const httpStatus = error?.response?.status as number | undefined;
+    const axiosCode = error?.code as string | undefined;
+    const timedOut = isTimeoutError(error);
     const errMsg =
       error?.response?.data?.reason ||
       error?.response?.data?.message ||
       error?.message ||
       'Gagal menghubungi server WhatsApp Fonnte';
 
-    logger.error({ target: cleanPhone, err: errMsg }, 'Error API Fonnte');
+    logger.error({ target: cleanPhone, httpStatus, axiosCode, durationMs, err: errMsg }, 'Error API Fonnte');
     console.error('[whatsapp.service.sendWhatsAppMessage] Error API Fonnte:', {
       target: cleanPhone,
-      status: error?.response?.status,
+      httpStatus,
+      axiosCode,
+      timedOut,
+      durationMs,
       data: error?.response?.data,
       message: errMsg,
     });
@@ -98,6 +156,22 @@ export const sendWhatsAppMessage = async (
       };
     }
 
-    throw new Error(`Gagal mengirim kode OTP melalui WhatsApp: ${errMsg}`);
+    if (timedOut) {
+      throw new AppError(
+        'Layanan pengiriman OTP WhatsApp sedang lambat (timeout). Silakan coba lagi beberapa saat.',
+        503,
+        true,
+        'OTP_GATEWAY_TIMEOUT'
+      );
+    }
+
+    throw new AppError(
+      'Gagal mengirim kode OTP melalui layanan WhatsApp. Pastikan nomor aktif atau coba lagi beberapa saat.',
+      502,
+      true,
+      'OTP_GATEWAY_ERROR'
+    );
+  } finally {
+    clearTimeout(abortTimer);
   }
 };

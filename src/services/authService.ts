@@ -229,13 +229,20 @@ export async function sendOtpCode(noWhatsapp: string, type?: string) {
       message: 'Kode OTP berhasil dikirim ke nomor WhatsApp Anda.',
     };
   } catch (error) {
+    const statusCode = error instanceof AppError ? error.statusCode : 502;
+    const errorCode = error instanceof AppError ? error.code : 'OTP_GATEWAY_ERROR';
+    const errorMessage = error instanceof Error ? error.message : String(error);
+
     logger.error(
-      { err: error instanceof Error ? error.message : error, noWhatsapp: normalizedPhone },
+      { err: errorMessage, statusCode, errorCode, noWhatsapp: normalizedPhone, type },
       'Gagal mengirim OTP WhatsApp via Fonnte'
     );
     console.error('[authService.sendOtpCode] Gagal mengirim OTP via Fonnte:', {
       noWhatsapp: normalizedPhone,
-      error: error instanceof Error ? error.message : error,
+      type,
+      statusCode,
+      errorCode,
+      error: errorMessage,
     });
 
     if (env.DEV_MODE) {
@@ -245,9 +252,22 @@ export async function sendOtpCode(noWhatsapp: string, type?: string) {
       };
     }
 
+    // Hapus OTP yang gagal terkirim agar tidak meninggalkan kode OTP menggantung di DB
+    try {
+      await userModel.deleteOtpByPhone(normalizedPhone);
+    } catch (cleanupErr) {
+      console.error('[authService.sendOtpCode] Gagal membersihkan OTP setelah error Fonnte:', cleanupErr);
+    }
+
+    if (error instanceof AppError) {
+      throw error;
+    }
+
     throw new AppError(
       'Gagal mengirim pesan OTP ke nomor WhatsApp. Pastikan nomor aktif atau coba lagi beberapa saat.',
-      502
+      502,
+      true,
+      'OTP_GATEWAY_ERROR'
     );
   }
 }

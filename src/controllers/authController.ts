@@ -1,6 +1,6 @@
 import { Request, Response } from 'express';
 import { isTransientDbConnectionError } from '../config/db';
-import { env } from '../config/env';
+import { dbEnvMeta, env } from '../config/env';
 import { AppError } from '../errors/AppError';
 import { verifyJwtToken } from '../middlewares/authMiddleware';
 import * as authService from '../services/authService';
@@ -8,18 +8,31 @@ import { AuthenticatedRequest } from '../types';
 
 function respondAuthError(res: Response, context: string, err: unknown, fallbackMessage: string): void {
   if (err instanceof AppError) {
+    if (err.statusCode >= 500) {
+      console.error(`[${context}] Operational upstream/service error:`, {
+        statusCode: err.statusCode,
+        code: err.code,
+        message: err.message,
+      });
+    }
     res.status(err.statusCode).json({
       status: 'error',
       success: false,
+      ...(err.code ? { code: err.code } : {}),
       message: err.message,
     });
     return;
   }
 
-  const dbCode = (err as { code?: string })?.code;
+  const dbErr = err as { code?: string; errno?: number; sqlState?: string };
   const rawMessage = err instanceof Error ? err.message : fallbackMessage;
-  console.error(`[${context}] Unexpected error:`, {
-    code: dbCode,
+  console.error(`[${context}] Unexpected/Database error:`, {
+    code: dbErr?.code,
+    errno: dbErr?.errno,
+    sqlState: dbErr?.sqlState,
+    dbHostType: dbEnvMeta.hostType,
+    dbPort: env.DB_PORT,
+    dbSsl: env.DB_SSL,
     message: rawMessage,
     stack: err instanceof Error ? err.stack : undefined,
   });
@@ -28,6 +41,7 @@ function respondAuthError(res: Response, context: string, err: unknown, fallback
     res.status(503).json({
       status: 'error',
       success: false,
+      code: 'DB_UNAVAILABLE',
       message: 'Koneksi ke database sedang terganggu. Silakan coba lagi beberapa saat.',
     });
     return;
@@ -36,6 +50,7 @@ function respondAuthError(res: Response, context: string, err: unknown, fallback
   res.status(500).json({
     status: 'error',
     success: false,
+    code: 'INTERNAL_SERVER_ERROR',
     message: env.NODE_ENV === 'production' ? fallbackMessage : rawMessage,
   });
 }
@@ -138,6 +153,7 @@ export async function sendOtp(req: Request, res: Response): Promise<void> {
     res.status(400).json({
       status: 'error',
       success: false,
+      code: 'VALIDATION_ERROR',
       message: 'Nomor WhatsApp wajib diisi.',
     });
     return;
