@@ -114,6 +114,10 @@ export const dbEnvMeta = {
           : 'external',
 };
 
+// TODO(POST-DEMO): Ubah kembali ke `false` setelah presentasi demo selesai
+// agar pembatasan pemesanan jam operasional 17:30–21:30 WIB aktif kembali.
+const DEMO_BYPASS_OPERATING_HOURS = true;
+
 export const env = {
   PORT: Number(process.env.PORT) || 5000,
   NODE_ENV: process.env.NODE_ENV || 'development',
@@ -121,7 +125,10 @@ export const env = {
   DEV_MODE: isProduction
     ? process.env.DEV_MODE === 'true'
     : process.env.DEV_MODE !== 'false',
-  BYPASS_OPERATING_HOURS: process.env.BYPASS_OPERATING_HOURS === 'true',
+  BYPASS_OPERATING_HOURS:
+    process.env.BYPASS_OPERATING_HOURS !== undefined
+      ? process.env.BYPASS_OPERATING_HOURS.trim().toLowerCase() === 'true'
+      : DEMO_BYPASS_OPERATING_HOURS,
   // Prioritaskan DB_* eksplisit, lalu fallback otomatis ke variabel native Railway (MYSQL* / MYSQL_URL)
   DB_HOST: resolvedDbHost,
   DB_PORT: resolvedDbPort,

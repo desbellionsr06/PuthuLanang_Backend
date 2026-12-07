@@ -163,6 +163,7 @@ app.get('/api/health', async (_req: Request, res: Response) => {
     status: dbHealth.connected ? 'ok' : 'degraded',
     nodeEnv: env.NODE_ENV,
     devMode: env.DEV_MODE,
+    bypassOperatingHours: env.BYPASS_OPERATING_HOURS,
     otpGateway: {
       provider: 'fonnte',
       configured: Boolean(env.FONNTE_TOKEN && env.FONNTE_TOKEN !== 'isi_token_fonnte_anda'),
