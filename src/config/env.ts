@@ -126,9 +126,8 @@ export const env = {
     ? process.env.DEV_MODE === 'true'
     : process.env.DEV_MODE !== 'false',
   BYPASS_OPERATING_HOURS:
-    process.env.BYPASS_OPERATING_HOURS !== undefined
-      ? process.env.BYPASS_OPERATING_HOURS.trim().toLowerCase() === 'true'
-      : DEMO_BYPASS_OPERATING_HOURS,
+    DEMO_BYPASS_OPERATING_HOURS ||
+    (process.env.BYPASS_OPERATING_HOURS || '').trim().toLowerCase() === 'true',
   // Prioritaskan DB_* eksplisit, lalu fallback otomatis ke variabel native Railway (MYSQL* / MYSQL_URL)
   DB_HOST: resolvedDbHost,
   DB_PORT: resolvedDbPort,
