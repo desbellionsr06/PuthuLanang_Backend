@@ -81,10 +81,13 @@ pool.getConnection = (async () => {
 
 const originalQuery = pool.query.bind(pool) as Pool['query'];
 pool.query = (async (...args: Parameters<Pool['query']>) => {
+  const firstArg: unknown = args[0];
+  const sql = typeof firstArg === 'string' ? firstArg.trim().toUpperCase() : '';
+  const isReadOnly = sql.startsWith('SELECT') || sql.startsWith('SHOW') || sql.startsWith('DESCRIBE');
   try {
     return await originalQuery(...args);
   } catch (err) {
-    if (isTransientDbConnectionError(err)) {
+    if (isReadOnly && isTransientDbConnectionError(err)) {
       console.warn('[DB RETRY] Koneksi MySQL terputus sementara, mencoba ulang query 1x...', {
         host: env.DB_HOST,
         port: env.DB_PORT,
