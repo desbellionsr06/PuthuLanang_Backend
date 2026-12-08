@@ -85,7 +85,11 @@ export function getPhoneVariants(raw: string): string[] {
  * Validasi dasar format nomor telepon/WhatsApp (9–15 digit angka setelah normalisasi).
  */
 export function isValidPhoneNumber(raw: string): boolean {
-  const normalized = normalizePhoneNumber(raw);
-  return /^\d{9,15}$/.test(normalized);
+  if (!raw || typeof raw !== 'string') return false;
+  const trimmed = raw.trim();
+  if (!trimmed || isEmailIdentifier(trimmed)) return false;
+
+  const normalized = normalizePhoneNumber(trimmed);
+  return /^08\d{8,13}$/.test(normalized);
 }
 

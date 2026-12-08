@@ -14,7 +14,21 @@ export function signJwtToken(payload: JwtUserPayload): string {
 
 export function verifyJwtToken(token: string): JwtUserPayload | null {
   try {
-    return jwt.verify(token, env.JWT_SECRET) as JwtUserPayload;
+    const decoded = jwt.verify(token, env.JWT_SECRET);
+    if (!decoded || typeof decoded !== 'object') return null;
+
+    const payload = decoded as Partial<JwtUserPayload>;
+    if (!Number.isInteger(payload.id) || Number(payload.id) <= 0) return null;
+    if (typeof payload.no_whatsapp !== 'string' || payload.no_whatsapp.trim().length === 0) return null;
+    if (typeof payload.nama !== 'string' || payload.nama.trim().length === 0) return null;
+    if (!['owner', 'cashier', 'customer', 'manager'].includes(payload.role || '')) return null;
+
+    return {
+      id: Number(payload.id),
+      no_whatsapp: payload.no_whatsapp.trim(),
+      nama: payload.nama.trim(),
+      role: payload.role as UserRole,
+    };
   } catch {
     return null;
   }

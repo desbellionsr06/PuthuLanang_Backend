@@ -94,8 +94,12 @@ export async function sendPushNotificationToUser(
       'Push notification FCM HTTP v1 berhasil dikirim ke perangkat user.'
     );
   } catch (error) {
+    const code = typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: unknown }).code)
+      : 'UNKNOWN';
+    const invalidToken = code.includes('invalid-registration') || code.includes('registration-token-not-registered');
     logger.error(
-      { err: error, userId, logId },
+      { code, invalidToken, userId, logId },
       'Gagal mengirim Push Notification via FCM HTTP v1.'
     );
 

@@ -2,14 +2,7 @@ import { Request, Response } from 'express';
 import * as authService from '../services/authService';
 import * as orderService from '../services/orderService';
 
-const VALID_ORDER_STATUSES = [
-  'Menunggu Pembayaran',
-  'Baru',
-  'Diproses',
-  'Sedang Dikukus',
-  'Selesai',
-  'Dibatalkan',
-];
+const VALID_ORDER_STATUSES = orderService.SUPPORTED_ORDER_STATUSES;
 
 export async function getAdminOrders(req: Request, res: Response): Promise<void> {
   try {

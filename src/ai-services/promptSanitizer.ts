@@ -39,6 +39,12 @@ export function anonymizeAiContext(payload: Record<string, unknown>): Record<str
   delete safeCopy.id;
   delete safeCopy.user_id;
   delete safeCopy.userId;
+  delete safeCopy.fcm_token;
+  delete safeCopy.password;
+  delete safeCopy.otp;
+  delete safeCopy.otp_code;
+  delete safeCopy.token;
+  delete safeCopy.jwt_token;
 
   if (typeof safeCopy.nama === 'string') {
     safeCopy.nama = 'Pelanggan_Anonim';

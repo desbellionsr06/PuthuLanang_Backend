@@ -116,5 +116,22 @@ export async function deleteMenuItem(menuId: string): Promise<boolean> {
 }
 
 export async function updateMenuImagePath(menuId: string, imagePath: string): Promise<boolean> {
+  if (!isSafeMenuImagePath(imagePath)) {
+    throw new Error('Path gambar menu tidak valid atau tidak aman.');
+  }
   return menuModel.updateMenuImagePathInDb(menuId, imagePath);
+}
+
+export function isSafeMenuImagePath(raw: string): boolean {
+  const value = raw.trim();
+  if (!value || value.length > 255) return false;
+  if (value.includes('\\\\') || value.includes('..')) return false;
+  if (value.startsWith('/uploads/')) return /^\/uploads\/[^\/?#]+$/.test(value);
+  if (value.startsWith('assets/')) return /^assets\/[^\/?#]+(?:\/[^\/?#]+)*$/.test(value);
+  try {
+    const parsed = new URL(value);
+    return ['http:', 'https:'].includes(parsed.protocol);
+  } catch {
+    return false;
+  }
 }

@@ -29,11 +29,13 @@ function todayIso(): string {
  * Validasi jam operasional Puthu Lanang (17:30 – 21:30 WIB).
  * Mendukung bypass untuk keperluan testing via BYPASS_OPERATING_HOURS=true.
  */
-export function isWithinOperatingHours(): boolean {
-  if (env.BYPASS_OPERATING_HOURS || process.env.BYPASS_OPERATING_HOURS === 'true') {
+export function isWithinOperatingHoursAt(
+  now: Date = new Date(),
+  bypass: boolean = env.BYPASS_OPERATING_HOURS || process.env.BYPASS_OPERATING_HOURS === 'true'
+): boolean {
+  if (bypass) {
     return true;
   }
-  const now = new Date();
   const timeString = now.toLocaleTimeString('en-GB', {
     timeZone: 'Asia/Jakarta',
     hour12: false,
@@ -77,8 +79,20 @@ export interface CreateOrderInput {
  * - 'qris' / 'transfer': Terintegrasi dengan Midtrans Snap SDK (Sandbox)
  */
 export async function createOrder(user: JwtUserPayload, input: CreateOrderInput) {
+  if (input.items) {
+    if (!Array.isArray(input.items) || input.items.length > 50) {
+      throw new AppError('Daftar item pesanan tidak valid.', 400);
+    }
+    for (const item of input.items) {
+      const rawQuantity = item.quantity ?? item.qty;
+      if (!Number.isInteger(rawQuantity) || Number(rawQuantity) < 1 || Number(rawQuantity) > 99) {
+        throw new AppError('Quantity item pesanan harus bilangan bulat antara 1 sampai 99.', 400);
+      }
+    }
+  }
+
   // Validasi jam operasional
-  if (!isWithinOperatingHours()) {
+  if (!isWithinOperatingHoursAt()) {
     throw new AppError(
       'Maaf, pemesanan hanya dapat dilakukan pada jam operasional Puthu Lanang pukul 17:30 – 21:30 WIB.',
       400
@@ -222,11 +236,28 @@ export async function getAdminOrders(status?: string): Promise<OrderRow[]> {
   return getAdminOrdersFromDb(status);
 }
 
+export const SUPPORTED_ORDER_STATUSES = [
+  'Menunggu Pembayaran',
+  'Baru',
+  'Diproses',
+  'Sedang Dikukus',
+  'Selesai',
+  'Dibatalkan',
+] as const;
+
+export function isSupportedOrderStatus(status: unknown): status is (typeof SUPPORTED_ORDER_STATUSES)[number] {
+  return typeof status === 'string' && (SUPPORTED_ORDER_STATUSES as readonly string[]).includes(status);
+}
+
 export async function updateAdminOrderStatus(
   orderId: number,
   status: string,
   estimatedMinutes?: number
 ): Promise<boolean> {
+  if (!isSupportedOrderStatus(status)) {
+    throw new AppError(`Status pesanan tidak didukung: ${status}`, 400);
+  }
+
   const success = await updateAdminOrderStatusInDb(orderId, status, estimatedMinutes);
   if (!success) return false;
 
