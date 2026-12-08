@@ -29,11 +29,13 @@ function todayIso(): string {
  * Validasi jam operasional Puthu Lanang (17:30 – 21:30 WIB).
  * Mendukung bypass untuk keperluan testing via BYPASS_OPERATING_HOURS=true.
  */
-export function isWithinOperatingHours(): boolean {
-  if (env.BYPASS_OPERATING_HOURS || process.env.BYPASS_OPERATING_HOURS === 'true') {
+export function isWithinOperatingHoursAt(
+  now: Date = new Date(),
+  bypass: boolean = env.BYPASS_OPERATING_HOURS || process.env.BYPASS_OPERATING_HOURS === 'true'
+): boolean {
+  if (bypass) {
     return true;
   }
-  const now = new Date();
   const timeString = now.toLocaleTimeString('en-GB', {
     timeZone: 'Asia/Jakarta',
     hour12: false,
@@ -90,7 +92,7 @@ export async function createOrder(user: JwtUserPayload, input: CreateOrderInput)
   }
 
   // Validasi jam operasional
-  if (!isWithinOperatingHours()) {
+  if (!isWithinOperatingHoursAt()) {
     throw new AppError(
       'Maaf, pemesanan hanya dapat dilakukan pada jam operasional Puthu Lanang pukul 17:30 – 21:30 WIB.',
       400
