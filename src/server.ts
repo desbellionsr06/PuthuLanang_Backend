@@ -12,7 +12,7 @@ import { ensureSchemaReady } from './config/schemaBootstrap';
 import { errorHandler, notFoundHandler } from './middlewares/errorMiddleware';
 import apiRouter from './routes';
 
-const app = express();
+export const app = express();
 
 // 1. Hardening: Set trust proxy untuk load balancer / reverse proxy
 app.set('trust proxy', 1);

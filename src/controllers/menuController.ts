@@ -51,9 +51,9 @@ export function validateStrictMenuInput(
     if (!rawName) {
       throw new AppError('Nama menu wajib diisi.', 400);
     }
-    if (!/^[A-Za-z\s]+$/.test(rawName)) {
+    if (!/^[-A-Za-zÀ-ÿ\s.&()]+$/.test(rawName) || /\d/.test(rawName)) {
       throw new AppError(
-        'Nama menu hanya boleh terdiri dari huruf alfabet dan spasi (tidak boleh mengandung angka atau simbol).',
+        'Nama menu hanya boleh terdiri dari huruf, spasi, dan tanda nama yang umum (tidak boleh mengandung angka).',
         400
       );
     }
@@ -144,6 +144,10 @@ export async function createMenuItem(req: Request, res: Response): Promise<void>
   const takaran_porsi = req.body.takaran_porsi ? String(req.body.takaran_porsi).trim() : undefined;
 
   try {
+    if (!Number.isInteger(stock) || stock < 0 || stock > 100000) {
+      throw new AppError('Stok menu harus berupa bilangan bulat antara 0 sampai 100000.', 400);
+    }
+
     // Jalankan validasi ketat
     validateStrictMenuInput({
       name,
