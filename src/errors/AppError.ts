@@ -3,7 +3,7 @@ export class AppError extends Error {
   public readonly isOperational: boolean;
   public readonly code?: string;
 
-  constructor(message: string, statusCode = 500, isOperational = true, code?: string) {
+  constructor(message: string, statusCode = 500, isOperational = true, code = 'APP_ERROR') {
     super(message);
     this.statusCode = statusCode;
     this.isOperational = isOperational;

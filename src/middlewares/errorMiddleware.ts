@@ -57,15 +57,13 @@ export function errorHandler(
 
   // 4. Tangani Unknown / Programmer Error (Internal Server Error)
   const errorMessage = err instanceof Error ? err.message : 'Unknown internal error';
-  const errorStack = err instanceof Error ? err.stack : undefined;
 
   logger.error(
     {
       reqId,
       url: req.originalUrl,
       method: req.method,
-      message: errorMessage,
-      stack: errorStack,
+      ...(env.NODE_ENV === 'development' ? { message: errorMessage } : {}),
     },
     '[INTERNAL SERVER ERROR]'
   );
