@@ -6,6 +6,17 @@ import { ZodSchema } from 'zod';
  */
 export const validateBody = <T>(schema: ZodSchema<T>) => {
   return (req: Request, res: Response, next: NextFunction): void => {
+    if (req.body === null || typeof req.body !== 'object' || Array.isArray(req.body)) {
+      res.status(400).json({
+        status: 'error',
+        success: false,
+        code: 'VALIDATION_ERROR',
+        message: 'Format payload request harus berupa object JSON.',
+        errors: [{ field: 'body', detail: 'Body request harus berupa object JSON.' }],
+      });
+      return;
+    }
+
     const result = schema.safeParse(req.body);
     if (!result.success) {
       const errors = result.error.issues.map((issue) => ({
