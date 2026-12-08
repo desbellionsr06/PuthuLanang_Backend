@@ -234,15 +234,13 @@ export async function sendOtpCode(noWhatsapp: string, type?: string) {
     const errorMessage = error instanceof Error ? error.message : String(error);
 
     logger.error(
-      { err: errorMessage, statusCode, errorCode, noWhatsapp: normalizedPhone, type },
+      { statusCode, errorCode, type },
       'Gagal mengirim OTP WhatsApp via Fonnte'
     );
     console.error('[authService.sendOtpCode] Gagal mengirim OTP via Fonnte:', {
-      noWhatsapp: normalizedPhone,
       type,
       statusCode,
       errorCode,
-      error: errorMessage,
     });
 
     if (env.DEV_MODE) {
