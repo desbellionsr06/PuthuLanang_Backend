@@ -220,9 +220,14 @@ async function shutdown(signal: string): Promise<void> {
     httpServer.close(() => resolve());
   });
 
-  await closeDbPool();
-  logger.info('HTTP server dan database pool berhasil ditutup.');
-  process.exit(0);
+  try {
+    await closeDbPool();
+    logger.info('HTTP server dan database pool berhasil ditutup.');
+    process.exit(0);
+  } catch (err) {
+    logger.error({ err: err instanceof Error ? err.message : err }, 'Gagal menutup database pool saat shutdown.');
+    process.exit(1);
+  }
 }
 
 process.once('SIGINT', () => void shutdown('SIGINT'));
