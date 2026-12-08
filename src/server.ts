@@ -188,8 +188,6 @@ app.get('/api/health', async (_req: Request, res: Response) => {
         ? {}
         : {
             code: dbHealth.code || 'UNKNOWN',
-            ...(env.NODE_ENV === 'development' ? { errno: dbHealth.errno } : {}),
-            message: dbHealth.message,
           }),
     },
   });
