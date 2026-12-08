@@ -3,6 +3,14 @@ import { AppError } from '../errors/AppError';
 import * as orderService from '../services/orderService';
 import { AuthenticatedRequest } from '../types';
 
+export function parseOrderIdentifier(raw: unknown): number | null {
+  if (typeof raw !== 'string' && typeof raw !== 'number') return null;
+  const value = String(raw).trim().replace(/^ORD-/i, '');
+  if (!/^\d+$/.test(value)) return null;
+  const id = Number(value);
+  return Number.isSafeInteger(id) && id > 0 ? id : null;
+}
+
 export async function createOrder(req: AuthenticatedRequest, res: Response): Promise<void> {
   try {
     const data = await orderService.createOrder(req.user!, req.body);
@@ -28,8 +36,8 @@ export async function getUserOrders(req: AuthenticatedRequest, res: Response): P
 }
 
 export async function markOrderComplete(req: AuthenticatedRequest, res: Response): Promise<void> {
-  const orderId = parseInt(String(req.params.id).replace(/^ORD-/i, ''), 10);
-  if (!Number.isInteger(orderId) || orderId <= 0) {
+  const orderId = parseOrderIdentifier(req.params.id);
+  if (orderId === null) {
     res.status(400).json({ error: 'ID pesanan tidak valid.' });
     return;
   }
