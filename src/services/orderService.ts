@@ -234,11 +234,28 @@ export async function getAdminOrders(status?: string): Promise<OrderRow[]> {
   return getAdminOrdersFromDb(status);
 }
 
+export const SUPPORTED_ORDER_STATUSES = [
+  'Menunggu Pembayaran',
+  'Baru',
+  'Diproses',
+  'Sedang Dikukus',
+  'Selesai',
+  'Dibatalkan',
+] as const;
+
+export function isSupportedOrderStatus(status: unknown): status is (typeof SUPPORTED_ORDER_STATUSES)[number] {
+  return typeof status === 'string' && (SUPPORTED_ORDER_STATUSES as readonly string[]).includes(status);
+}
+
 export async function updateAdminOrderStatus(
   orderId: number,
   status: string,
   estimatedMinutes?: number
 ): Promise<boolean> {
+  if (!isSupportedOrderStatus(status)) {
+    throw new AppError(`Status pesanan tidak didukung: ${status}`, 400);
+  }
+
   const success = await updateAdminOrderStatusInDb(orderId, status, estimatedMinutes);
   if (!success) return false;
 
