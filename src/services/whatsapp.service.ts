@@ -138,13 +138,10 @@ export const sendWhatsAppMessage = async (
 
     logger.error({ target: cleanPhone, httpStatus, axiosCode, durationMs, err: errMsg }, 'Error API Fonnte');
     console.error('[whatsapp.service.sendWhatsAppMessage] Error API Fonnte:', {
-      target: cleanPhone,
       httpStatus,
       axiosCode,
       timedOut,
       durationMs,
-      data: error?.response?.data,
-      message: errMsg,
     });
 
     // Jika di dev mode, jangan blokir alur registrasi jika Fonnte bermasalah
