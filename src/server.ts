@@ -4,7 +4,7 @@ import rateLimit from 'express-rate-limit';
 import fs from 'fs';
 import helmet from 'helmet';
 import path from 'path';
-import { checkDbHealth } from './config/db';
+import { checkDbHealth, closeDbPool } from './config/db';
 import { dbEnvMeta, env } from './config/env';
 import { initializeFirebase } from './config/firebase';
 import { httpLogger, logger } from './config/logger';
@@ -188,7 +188,7 @@ app.get('/api/health', async (_req: Request, res: Response) => {
         ? {}
         : {
             code: dbHealth.code || 'UNKNOWN',
-            errno: dbHealth.errno,
+            ...(env.NODE_ENV === 'development' ? { errno: dbHealth.errno } : {}),
             message: dbHealth.message,
           }),
     },
@@ -205,6 +205,30 @@ app.use('/api', apiRouter);
 // Handler 404 & Global Error (4 argumen, di baris paling akhir)
 app.use(notFoundHandler);
 app.use(errorHandler);
+
+let httpServer: ReturnType<typeof app.listen> | null = null;
+let shutdownStarted = false;
+
+async function shutdown(signal: string): Promise<void> {
+  if (shutdownStarted) return;
+  shutdownStarted = true;
+  logger.info({ signal }, 'Memulai graceful shutdown server.');
+
+  await new Promise<void>((resolve) => {
+    if (!httpServer) {
+      resolve();
+      return;
+    }
+    httpServer.close(() => resolve());
+  });
+
+  await closeDbPool();
+  logger.info('HTTP server dan database pool berhasil ditutup.');
+  process.exit(0);
+}
+
+process.once('SIGINT', () => void shutdown('SIGINT'));
+process.once('SIGTERM', () => void shutdown('SIGTERM'));
 
 async function startServer() {
   try {
@@ -231,7 +255,7 @@ async function startServer() {
     logger.warn({ err }, '⚠️ Inisialisasi Firebase Admin SDK dilewati.');
   }
 
-  app.listen(env.PORT, () => {
+  httpServer = app.listen(env.PORT, () => {
     logger.info(
       `🚀 Server Puthu Lanang berjalan di port ${env.PORT} (${env.NODE_ENV}) | Local: http://localhost:${env.PORT}`
     );
