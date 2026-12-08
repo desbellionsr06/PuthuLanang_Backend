@@ -77,6 +77,18 @@ export interface CreateOrderInput {
  * - 'qris' / 'transfer': Terintegrasi dengan Midtrans Snap SDK (Sandbox)
  */
 export async function createOrder(user: JwtUserPayload, input: CreateOrderInput) {
+  if (input.items) {
+    if (!Array.isArray(input.items) || input.items.length > 50) {
+      throw new AppError('Daftar item pesanan tidak valid.', 400);
+    }
+    for (const item of input.items) {
+      const rawQuantity = item.quantity ?? item.qty;
+      if (!Number.isInteger(rawQuantity) || Number(rawQuantity) < 1 || Number(rawQuantity) > 99) {
+        throw new AppError('Quantity item pesanan harus bilangan bulat antara 1 sampai 99.', 400);
+      }
+    }
+  }
+
   // Validasi jam operasional
   if (!isWithinOperatingHours()) {
     throw new AppError(
