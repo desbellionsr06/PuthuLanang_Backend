@@ -122,4 +122,8 @@ export async function checkDbHealth(): Promise<{
   }
 }
 
+export async function closeDbPool(): Promise<void> {
+  await pool.end();
+}
+
 export const db = pool;
